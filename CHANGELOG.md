@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Repeating schedules made from a Chat card start (#1567)
+
+- A repeating schedule made from a Chat run card (a `propose_run` with `every`) now starts each occurrence, and **Run now** on the card works. Before, every start was refused with "could not start: card is scheduled" and the schedule paused itself after three failures. The card keeps following the series: it stays scheduled with the next occurrence's time, each run is linked to the chat, and a failed occurrence is the thread's notice and the schedule's failure streak, never a failed card. Series that already exist are repaired too, with nothing to redo. A Start by hand on a scheduled card now says what to do instead of just "card is scheduled".
+
 ### Antigravity CLI replaces Gemini CLI
 
 - **The Gemini engine now runs Google's Antigravity CLI (`agy`)** instead of the retired Gemini CLI. Install it (`brew install --cask antigravity-cli` on macOS) and sign in once with `agy login`. Your engine choices and settings keep working. Worca finds `agy` on `PATH` or through `WORCA_AGY_BIN`. `WORCA_GEMINI_BIN` still counts, but a binary named `gemini` is refused. Checked on agy 1.5.30; an older agy gets a warning.
