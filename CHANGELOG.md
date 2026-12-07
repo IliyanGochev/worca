@@ -15,6 +15,12 @@
 
 - The old Shaper is gone. Work it had open was closed at upgrade; a notice lists it.
 
+### Task lists: a source can show a short key instead of the task id
+
+- A task source's list shows each task's id before its title, which reads well for `PROJ-123` and badly for an opaque id such as an Outlook conversation id.
+- A task in `listTasks` may now carry an optional `key`. The list shows it instead of the id, and `""` shows nothing. The id still picks the task, so nothing else changes.
+- Sources that send no `key` look exactly as before.
+
 ### Chat runs: source branch gets four options
 
 - **Four options** for what a chat run starts from when the chat names no branch: **Auto (HEAD)**, **Chat asks me**, **Chat decides** and **Fixed branch**. Set per project under Settings › Chat, and in Add project.
