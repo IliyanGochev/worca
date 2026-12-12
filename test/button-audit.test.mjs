@@ -30,6 +30,12 @@ test('the Start run split button counts as one primary beside a secondary (D11)'
     <button class="btn btn-lg" data-h="40">Save</button></div>`), []);
 });
 
+test('Memory\'s Defragment │ ▾ split (the health card\'s mini split) passes the audit', () => {
+  assert.deepEqual(run(`<div class="mem-health-head"><span class="badge">Healthy</span><div class="btn-split mini mem-defrag-split">
+    <button class="btn btn-sm mem-defrag" data-h="28">Defragment</button>
+    <button class="btn btn-sm btn-icon mem-defrag-more" data-h="28" aria-label="Defragment options" aria-haspopup="menu"></button></div></div>`), []);
+});
+
 test('a button that is not .btn fails as not-the-component (known bug 4)', () => {
   assert.deepEqual(run('<button class="btn-go">Go</button>').map((v) => v.rule), ['not-the-component']);
 });
@@ -232,6 +238,54 @@ test('auditStray is self-contained (it runs in the page as its source)', () => {
 });
 test('typed-plus: no label is excused any more (slice 3 emptied plusDebt)', () => {
   assert.deepEqual(BUTTON_SPEC.plusDebt, []);
+});
+
+test('the Schedules page\'s pills (Load more too), row toggles and calendar days are controls; "Cancel the N that wait" is a decided label (schedules page, 2026-12-12)', () => {
+  // docs/design-system.md › Schedules page: the boards' 40px pills (999px corner) and the rows a person opens. The
+  // theme proof (npm run verify:theme, state `schedules`) audits document.body with BUTTON_SPEC as is.
+  for (const hook of ['.sx-pill', 'button.sx-row-btn', 'button.sx-cal-day']) assert.ok(BUTTON_SPEC.controls.includes(hook), hook);
+  assert.ok(!BUTTON_SPEC.controls.includes('button.sx-earlier'), 'the Earlier strip is gone');
+  const pill = { borderTopLeftRadius: '999px', borderTopRightRadius: '999px', borderBottomRightRadius: '999px', borderBottomLeftRadius: '999px' };
+  assert.deepEqual(run(`<div class="topbar-actions"><button id="d" class="btn btn-lg sx-pill sx-day-btn" data-h="40">Any day</button>
+    <a id="n" class="btn btn-lg btn-primary sx-pill sx-new" data-h="40" href="#new/schedule">New schedule</a></div>
+    <section><button id="m" class="btn btn-lg sx-pill sx-more" data-h="40">Load more</button><button class="sx-row-btn" data-h="68">Nightly audit</button>
+    <button class="sx-cal-day" data-h="40">11</button></section>
+    <div><button class="btn btn-sm btn-quiet sx-danger sx-cancel-waiting" data-h="28">Cancel the 4 that wait</button></div>
+    <div><button class="btn btn-sm btn-quiet" data-h="28">Cancel the 1 that waits</button></div>`, { d: pill, n: pill, m: pill }), []);
+  // The pill excuse is the page's own: a plain .btn with that corner still fails.
+  assert.deepEqual([...new Set(run('<button id="p" class="btn">x</button>', { p: pill }).map((v) => v.rule))], ['corner']);
+});
+
+test('a line head\'s Open run is a page control, the boards\' ink link (schedules runs wait in line, 2026-12-12)', () => {
+  assert.ok(BUTTON_SPEC.controls.includes('button.sx-line-open'));
+  const html = '<div class="sx-line-head"><h3 class="sx-line-title">Defragment: store</h3><button class="sx-line-open" data-h="24">Open run</button></div>';
+  assert.deepEqual(run(html), []);
+  // Without the entry it is a button outside the one component.
+  const doc = new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
+  const env = { rect: () => ({ width: 60, height: 24 }), style: () => OK };
+  const spec = { ...BUTTON_SPEC, controls: BUTTON_SPEC.controls.filter((c) => c !== 'button.sx-line-open') };
+  assert.deepEqual(auditButtons(doc.body, spec, env).map((v) => [v.sig, v.rule]), [['button.sx-line-open', 'not-the-component']]);
+});
+
+test('the New schedule dialog\'s pills, day chips and text buttons are controls (new schedule dialog, 2026-12-12)', () => {
+  // docs/design-system.md › Schedules page › New schedule dialog: Close, Cancel and Schedule are 40px pills (999px
+  // corner), the day chips and the More / Change text buttons are the boards' own look. Task 8's check 19 audits
+  // #schedule-dialog with BUTTON_SPEC as is.
+  for (const hook of ['.sx-ns-close', '.sx-ns-cancel', '.sx-ns-ok', 'button.sx-ns-day', 'button.sx-ns-more', 'button.sx-ns-change',
+    'button.sx-ns-tz-change', 'button.sx-ns-retry']) {
+    assert.ok(BUTTON_SPEC.controls.includes(hook), hook);
+  }
+  const pill = { borderTopLeftRadius: '999px', borderTopRightRadius: '999px', borderBottomRightRadius: '999px', borderBottomLeftRadius: '999px' };
+  assert.deepEqual(run(`<div id="schedule-dialog" class="viewer-modal sx-ns-modal"><div class="card sx-ns dlg">
+    <div class="dlg-head"><button id="x" class="btn btn-quiet btn-icon btn-lg sx-ns-close" data-h="40" aria-label="Close"></button></div>
+    <div class="dlg-body"><button class="sx-ns-chip" aria-pressed="true" data-h="40">Every day</button>
+    <button id="d" class="sx-ns-day" aria-pressed="false" data-h="40" aria-label="Monday">Mo</button>
+    <button class="sx-ns-more" data-h="40">More than once a day</button><button class="sx-ns-change" data-h="40">Change</button>
+    <button class="sx-ns-tz-change" data-h="40">Change</button><button class="sx-ns-retry" data-h="40">Try again</button></div>
+    <div class="dlg-foot"><button id="c" class="btn btn-lg sx-ns-cancel" data-h="40">Cancel</button>
+    <button id="o" class="btn btn-primary btn-lg sx-ns-ok" data-h="40">Schedule</button></div></div></div>`, { x: pill, d: pill, c: pill, o: pill }), []);
+  // The excuse is the dialog's own: a plain .btn with that corner still fails.
+  assert.deepEqual([...new Set(run('<button id="p" class="btn btn-lg" data-h="40">x</button>', { p: pill }).map((v) => v.rule))], ['corner']);
 });
 
 test('the Marketplace tile and facet rows are controls, not §1.2 buttons (marketplace L10)', () => {
