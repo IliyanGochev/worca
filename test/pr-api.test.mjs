@@ -1291,7 +1291,7 @@ test('GET /api/pr/remotes names each remote\'s PR host and whether PRs can be op
     const j = await (await getRemotes({ projectKey: betaKey, id: betaId })).json();
     const [az, gl] = [j.remotes.find((x) => x.name === 'origin'), j.remotes.find((x) => x.name === 'gl')];
     assert.deepEqual([az.forge, az.prHost, az.prSupported, 'prReason' in az], ['azure', 'Azure DevOps', true, false]);
-    assert.deepEqual([gl.forge, gl.prHost, gl.prSupported], [null, null, true], 'other hosts keep gh, but are not labelled GitHub');
+    assert.deepEqual([gl.forge, gl.prHost, gl.prSupported], ['gitlab', null, true], 'a GitLab remote keeps gh, but is not labelled GitHub');
   });
   await withEnv(NO_ADO, async () => {
     stubAzureRepo([], { remotesV });

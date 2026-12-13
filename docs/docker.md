@@ -459,6 +459,7 @@ URL from `docker compose logs teams-tunnel`.
 | `GH_TOKEN` | | GitHub over HTTPS |
 | `WORCA_ADO_TOKEN`, `WORCA_ADO_READ_TOKEN`, `WORCA_ADO_WRITE_TOKEN` | | Azure DevOps over HTTPS ([Azure DevOps](#azure-devops)) |
 | `WORCA_BB_TOKEN`, `WORCA_BB_READ_TOKEN`, `WORCA_BB_WRITE_TOKEN`, `WORCA_BB_EMAIL` | | Bitbucket over HTTPS ([Bitbucket](#bitbucket)) |
+| `WORCA_GITLAB_TOKEN`, `WORCA_GITLAB_READ_TOKEN`, `WORCA_GITLAB_WRITE_TOKEN` | | GitLab over HTTPS; `WORCA_GITLAB_HOSTS` names self-managed hosts, and `WORCA_GITLAB_API_BASE` sets a sub-path install's base |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` | | see *Logging in* |
 | `WORCA_UID`, `WORCA_GID` | `1000` | Linux Engine: your ids (`id -u`, `id -g`) when not 1000, so the box can write your bind-mounted repos; the volumes work for any uid |
 | `WORCA_MEM`, `WORCA_CPUS` | `6g`, `4` | resource caps (`pids_limit` 2048 is fixed) |

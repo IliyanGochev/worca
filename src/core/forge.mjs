@@ -5,8 +5,10 @@ import { isAzureHost, parseAzurePath, parseAzurePrUrl, parseAzureWorkItemUrl } f
 import { parseBitbucketIssueUrl, parseBitbucketPrUrl } from '../shared/bitbucket-remote.mjs';
 import { parseBitbucketServerPrUrl } from '../shared/bitbucket-server-remote.mjs';
 import { isBitbucketServerHost } from './bitbucket-server-credentials.mjs';
+import { isGitlabHostAllowed, gitlabWebPrefix } from './gitlab-credentials.mjs';
+import { parseGitlabProjectPath } from '../shared/gitlab-remote.mjs';
 
-export const FORGE_LABEL = Object.freeze({ github: 'GitHub', azure: 'Azure DevOps', bitbucket: 'Bitbucket', 'bitbucket-server': 'Bitbucket Server' });
+export const FORGE_LABEL = Object.freeze({ github: 'GitHub', azure: 'Azure DevOps', bitbucket: 'Bitbucket', 'bitbucket-server': 'Bitbucket Server', gitlab: 'GitLab' });
 
 export function parseGithubPrUrl(value) {
   if (typeof value !== 'string') return null;
@@ -66,7 +68,8 @@ export function linkTargetOf(url) {
  *   git@github.com:owner/repo.git       (scp-style, cf. marketplaces.mjs:31)
  *   git@github.com:/owner/repo.git      host:owner/repo
  *   git://host/owner/repo.git
- * Trailing `.git` / `/` are dropped; owner/repo are the LAST two path segments.
+ * Trailing `.git` / `/` are dropped; owner/repo are the LAST two path segments, except on a GitLab
+ * host, where the whole namespace is kept and a configured install prefix is dropped first.
  * GitHub's SSH-over-443 alias host (`ssh.github.com`) is folded into `github.com`:
  * it names the same repository, and gh's --repo form only knows the real host. Bitbucket's `altssh.bitbucket.org`
  * folds into `bitbucket.org` the same way.
@@ -76,7 +79,7 @@ export function linkTargetOf(url) {
  */
 const HOST_ALIASES = { 'ssh.github.com': 'github.com', 'altssh.bitbucket.org': 'bitbucket.org' };
 
-export function parseRemoteUrl(url) {
+export function parseRemoteUrl(url, env = process.env) {
   const s = String(url || '').trim();
   if (!s) return null;
   let host = '';
@@ -96,6 +99,16 @@ export function parseRemoteUrl(url) {
   const h = host.toLowerCase();
   // Azure DevOps before the generic rule: org (and project) live in the path, not the last two segments.
   if (isAzureHost(h)) return parseAzurePath(h, segs);
+  // GitLab before the generic rule: the whole namespace is the owner, and a self-managed install served
+  // under a sub-path carries that install prefix, which is not part of the repository identity.
+  // A host allow-listed as Bitbucket Server too keeps the generic parse (Bitbucket Server wins).
+  if (isGitlabHostAllowed(h, env) && !isBitbucketServerHost(h, env)) {
+    const prefix = gitlabWebPrefix(h, env);          // [] at the root
+    const rest = prefix.length > 0 && prefix.every((seg, i) => segs[i] === seg)
+      ? segs.slice(prefix.length)
+      : segs;
+    return parseGitlabProjectPath(h, rest);
+  }
   if (segs.length < 2) return null;
   const owner = segs[segs.length - 2];
   const repo = segs[segs.length - 1];
@@ -136,13 +149,15 @@ export function sameRepo(a, b) {
     && a.repo.toLowerCase() === b.repo.toLowerCase();
 }
 
-/** 'github' | 'azure' | 'bitbucket' | 'bitbucket-server' | null for a parsed remote (or a listRemotes entry). null = plain git. */
-export function forgeOf(parsed) {
+/** 'github' | 'azure' | 'bitbucket' | 'bitbucket-server' | 'gitlab' | null for a parsed remote (or a listRemotes entry). null = plain git. */
+export function forgeOf(parsed, env = process.env) {
   if (!parsed) return null;
   if (parsed.host === 'github.com') return 'github';
   if (parsed.host === 'dev.azure.com' && parsed.org) return 'azure';
   if (parsed.host === 'bitbucket.org') return 'bitbucket';
-  if (isBitbucketServerHost(parsed.host)) return 'bitbucket-server';
+  // A host allow-listed as both GitLab and Bitbucket Server is Bitbucket Server (mirrors parseRemoteUrl).
+  if (isGitlabHostAllowed(parsed.host, env) && !isBitbucketServerHost(parsed.host, env)) return 'gitlab';
+  if (isBitbucketServerHost(parsed.host, env)) return 'bitbucket-server';
   return null;
 }
 

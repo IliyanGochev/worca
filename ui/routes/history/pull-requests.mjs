@@ -99,7 +99,7 @@ app.get('/api/pr/remotes', async (req, res) => {
     const p = prProviderFor(r);
     const a = await p.available();
     // Name the host only where it is that host: gitlab/local remotes still go through gh (D4), but the modal must not label them "GitHub".
-    return { ...r, prHost: r.forge ? p.label : null, prSupported: a.ok, ...(a.ok ? {} : { prReason: a.reason }) };
+    return { ...r, prHost: r.forge && r.forge !== 'gitlab' ? p.label : null, prSupported: a.ok, ...(a.ok ? {} : { prReason: a.reason }) };
   }));
   res.json({ ok: true, remotes, defaults, remembered,
     chain, defaultBase, branches, baseStatus, issue, release: await releaseVersionHint(repoDir) });   // s4: the release row's hint
