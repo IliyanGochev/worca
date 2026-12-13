@@ -19,22 +19,25 @@ export function cardFollowsSeries(block, ticket) {
   return !!(block && ticket && ticket.scheduleId && block.scheduleId === ticket.scheduleId);
 }
 
-/** Does the card outlive a failure of a run linked to it? A card that follows a series does (one occurrence failing
- *  is the thread's notice and the schedule's streak, never a `failed` card that would refuse the next occurrence), and
- *  so does a card handed back as `proposed` (the series was deleted while an occurrence ran). Read from the card at
- *  fail time, never from the launch: a resumed occurrence re-attaches its follower from the link row alone. */
-export function cardOutlivesRunFailure(block) {
+/** May a failure of run `runId` mark this card `failed`? Only while the card is still that run's: `started` by it
+ *  (resumeRun moves the card's run id along with its link row), or a feature-run card (`tracked`, one run through its
+ *  link). Every other card is left alone: one that follows a series (a failed occurrence is the thread's notice and the
+ *  schedule's streak, never a `failed` card that would refuse the next occurrence), one handed back as `proposed` (the
+ *  series was deleted while an occurrence ran), and one another run started since (review of PR #1575). Read from the
+ *  card at fail time, never from the launch: a resumed run re-attaches its follower from the link row alone. */
+export function cardFailsWithRun(block, runId) {
   if (!block) return false;
-  if (block.state === 'proposed') return true;
-  return block.state === 'scheduled' && !!block.scheduleId;
+  if (block.state === 'tracked') return true;
+  return block.state === 'started' && !!runId && block.runId === runId;
 }
 
-/** The 409 for a Start by hand of a card that is not `proposed`: its state, and for a scheduled card the way on. */
+/** The 409 for a Start by hand of a card that is not `proposed`: its state, and for a scheduled card the way on.
+ *  A scheduled card is one line in the chat that opens Schedules, where Run now is. */
 export function cardStateRefusal(block) {
   if (block.state !== 'scheduled') return `card is ${block.state}`;
   return block.scheduleId
-    ? 'card is scheduled: it is a repeating schedule now. Use Run now on the card, or manage it in Schedules'
-    : 'card is scheduled: it already waits as a scheduled run. Use Run now on the card, or cancel the schedule to start it by hand';
+    ? 'card is scheduled: it is a repeating schedule now. Open it in Schedules to run it now or manage it'
+    : 'card is scheduled: it already waits as a scheduled run. Open it in Schedules to run it now, or cancel it there to start it by hand';
 }
 
 /** The card patch that moves a series card's time to its schedule's next occurrence (null when there is nothing

@@ -4,7 +4,7 @@
 
 ### Repeating schedules made from a Chat card start (#1567)
 
-- A repeating schedule made from a Chat run card (a `propose_run` with `every`) now starts each occurrence, and **Run now** on the card works. Before, every start was refused with "could not start: card is scheduled" and the schedule paused itself after three failures. The card keeps following the series: it stays scheduled with the next occurrence's time, each run is linked to the chat, and a failed occurrence is the thread's notice and the schedule's failure streak, never a failed card. Series that already exist are repaired too, with nothing to redo. A Start by hand on a scheduled card now says what to do instead of just "card is scheduled".
+- A repeating schedule made from a Chat run card (a `propose_run` with `every`) now starts each occurrence, and **Run now** on its Schedules row works. Before, every start was refused with "could not start: card is scheduled" and the schedule paused itself after three failures. The card keeps following the series: it stays scheduled with the next occurrence's time, each run is linked to the chat, and a failed occurrence is the thread's notice and the schedule's failure streak, never a failed card. Series that already exist are repaired too, with nothing to redo. A run's failure marks only the card that run still owns, also after a resume: an occurrence still running after its series was deleted can no longer fail the card someone started again by hand. A Start by hand on a scheduled card now says where to go (Schedules) instead of just "card is scheduled".
 
 ### Antigravity CLI replaces Gemini CLI
 

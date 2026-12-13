@@ -142,7 +142,7 @@ test('/api/resume still answers { ok, runId, pipelineId }', async () => {
 // ever and the thread never heard the outcome. The link must follow the resumed
 // runId and reach a terminal status through a fresh follower.
 test('resumeRun re-attaches the Ask follower of a linked paused run: link moves to the new runId and reaches a terminal status', async () => {
-  const { createThread, linkRun, listRunLinks, listMessages } = await import('../src/core/ask/store.mjs');
+  const { createThread, linkRun, listRunLinks, listMessages, appendMessage, findCard } = await import('../src/core/ask/store.mjs');
   const projD = tmpDir('worca-cc-pauseapi-projD-');
   const wtD = tmpDir('worca-cc-pauseapi-livewtD-');
   await addProject({ name: 'pauseapi-projD', path: projD });
@@ -152,13 +152,19 @@ test('resumeRun re-attaches the Ask follower of a linked paused run: link moves 
     resumePoint: graphResumePoint({ pipelineDir: projD }),
   });
   const t = createThread();
-  linkRun(t.id, { runId: 'dead-lineage-uuid', cardId: null, pipelineId: id, status: 'paused' });
+  // The run card the paused run started: it moves to the resumed run with its link (review of PR #1575), so a failure
+  // of the resumed run still fails it — the follower fails only a card that is still its own run's.
+  appendMessage(t.id, { role: 'assistant', blocks: [{ kind: 'card', id: 'card_resumed', state: 'started', runId: 'dead-lineage-uuid', card: { title: 'linked paused run' } }] });
+  linkRun(t.id, { runId: 'dead-lineage-uuid', cardId: 'card_resumed', pipelineId: id, status: 'paused' });
 
   const out = await _testing.resumeRun(id, { mock: true });
   assert.equal(out.ok, true);
   const links = listRunLinks(t.id);
   assert.equal(links.length, 1, 'one link row, taken over — not duplicated');
   assert.equal(links[0].runId, out.runId, 'the link follows the resumed run');
+  const card = findCard(t.id, 'card_resumed').block;
+  assert.equal(card.state, 'started');
+  assert.equal(card.runId, out.runId, 'the card follows the resumed run too');
   assert.ok(listMessages(t.id).some((m) => /Run resumed/.test(m.text)), 'the thread hears about the resume');
 
   // /api/resume never forwards `auto`, so the mock run parks at HITL gates — answer

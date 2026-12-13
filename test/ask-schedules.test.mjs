@@ -218,7 +218,8 @@ test('"schedule …" proposes a one-off card in the browser zone; "… every …
       // Only this series' tickets count: another row's ticket may be due by then as well.
       const fired = tick.fired.filter((id) => mod.runs.get(id)?.scheduleId === out.scheduleId);
       assert.equal(fired.length, 1, JSON.stringify(tick));
-      await cardFollows(fired[0]);
+      const timed = fired[0];
+      await cardFollows(timed);
       assert.notEqual(block.scheduledFor, dueAt, 'the card moved to the occurrence after the one that fired');
       // A manual Start of the card is still refused while it is scheduled.
       const manual = await post('/api/run', runBody(t, card));
@@ -256,6 +257,63 @@ test('"schedule …" proposes a one-off card in the browser zone; "… every …
       block = (await blocksOf(t.id)).find((b) => b.id === card.id);
       assert.equal(block.state, 'proposed', 'deleting the series hands the card back');
       assert.equal(block.scheduleId ?? null, null);
+
+      // Review of PR #1575: the handed-back card is started by hand (run B) while the timed occurrence (run A) still
+      // runs. Run A's error is run A's: it never writes `failed` over run B's live card.
+      const byHand = await post('/api/run', runBody(t, card));
+      assert.equal(byHand.status, 200, 'a handed-back card starts by hand');
+      const { runId: runB } = await byHand.json();
+      block = (await blocksOf(t.id)).find((b) => b.id === card.id);
+      assert.equal(block.state, 'started');
+      assert.equal(block.runId, runB);
+      mod.runs.get(timed).orch.emit('error', { message: 'the occurrence failed after its series went' });
+      block = (await blocksOf(t.id)).find((b) => b.id === card.id);
+      assert.equal(block.state, 'started', 'the other run\'s card is left alone');
+      assert.equal(block.runId, runB);
+      // Run B's own error still fails its card.
+      mod.runs.get(runB).orch.emit('error', { message: 'run B failed' });
+      block = (await blocksOf(t.id)).find((b) => b.id === card.id);
+      assert.equal(block.state, 'failed');
+      assert.equal(block.error, 'run B failed');
+    } },
+    { name: 'a series card with the default overlap (skip): a timed occurrence skipped behind a live run keeps the card, which moves on', run: async () => {
+      const t = await newThread();
+      const { cards } = await turn(t.id, 'schedule a nightly audit every weekday');
+      const card = cards[0];
+      const s = card.card.schedule;
+      const made = await post('/api/run', runBody(t, card, { repeat: { rule: s.rule, maxFailures: s.maxFailures } }));
+      assert.equal(made.status, 202);
+      const { scheduleId } = await made.json();
+      const item = async () => (await (await fetch(`${base}/api/schedules/${scheduleId}`)).json()).item;
+      assert.equal((await item()).overlap, 'skip', 'the card proposes the default overlap');
+      // Run now is a forced ticket: the overlap rule never applies to it, so a second one starts behind a live run too.
+      for (let i = 0; i < 2; i++) {
+        const r = await (await post(`/api/schedules/${scheduleId}/run-now`, {})).json();
+        assert.equal(r.status, 'fired', `Run now ${i + 1} started: ${r.failReason}`);
+        assert.ok(mod.runs.get(r.runId), 'and is live');
+      }
+      // The timed occurrence comes due while those runs are live: skipped, not failed.
+      const dueAt = (await item()).nextRunAt;
+      const tick = await mod.schedulerTick({ now: Date.parse(dueAt) + 1000 });
+      const mine = async (ids) => {
+        const out = [];
+        for (const id of ids) if ((await (await fetch(`${base}/api/schedules/${id}`)).json()).item?.scheduleId === scheduleId) out.push(id);
+        return out;
+      };
+      assert.equal((await mine(tick.fired)).length, 0, JSON.stringify(tick));
+      const skipped = await mine(tick.skipped);
+      assert.equal(skipped.length, 1, JSON.stringify(tick));
+      const ticket = (await (await fetch(`${base}/api/schedules/${skipped[0]}`)).json()).item;
+      assert.equal(ticket.status, 'skipped');
+      assert.match(ticket.failReason, /previous run was still going/);
+      // The card is not handed back (a skipped occurrence is not the series ending) and shows the next occurrence.
+      const block = (await blocksOf(t.id)).find((b) => b.id === card.id);
+      assert.equal(block.state, 'scheduled', 'the card still follows the series');
+      assert.equal(block.scheduleId, scheduleId);
+      const next = (await item()).nextRunAt;
+      assert.ok(Date.parse(next) > Date.parse(dueAt), 'the series moved past the skipped slot');
+      assert.equal(block.scheduledFor, next, 'and so did the card');
+      assert.equal((await fetch(`${base}/api/schedules/${scheduleId}`, { method: 'DELETE' })).status, 200);
     } },
   ]);
 });

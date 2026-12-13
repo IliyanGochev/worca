@@ -351,7 +351,7 @@ import { defaultSettingsRegistryDeps } from '../src/core/ask/chat-action-deps.mj
 import { awayEventPrompt, awayNoticeText } from '../src/core/ask/away-proposal.mjs';
 import { policyEventPrompt, policyNoticeText } from '../src/core/ask/policy-proposal.mjs';
 import { scheduleEventPrompt, scheduleNoticeText } from '../src/core/ask/schedule-spec.mjs';
-import { cardOwnedByTicket, cardFollowsSeries, cardOutlivesRunFailure, cardStateRefusal, followSeriesCard } from '../src/core/ask/schedule-card.mjs';
+import { cardOwnedByTicket, cardFollowsSeries, cardFailsWithRun, cardStateRefusal, followSeriesCard } from '../src/core/ask/schedule-card.mjs';
 import { applyModelChange } from '../src/core/ask/model-deps.mjs';
 import { modelEventPrompt, modelNoticeText } from '../src/core/ask/model-proposal.mjs';
 import { cloneEventPrompt, cloneNoticeText } from '../src/core/ask/clone-proposal.mjs';
@@ -2566,9 +2566,9 @@ function attachAskFollower(orch, { threadId, runId, cardId, quiet = false }) {
           try { stampSentRunId(row.commentIds, linkPatch.pipelineId); } catch { /* best effort */ }
         }
         if (linkPatch.pipelineId && row && row.cardId) { const w = widgetRunKnown(threadId, row.cardId, linkPatch.pipelineId); if (w.changed) broadcast({ type: 'ask-widgets', threadId, rev: w.rev }); }
-        // A series card (#1567) outlives one failed occurrence: the thread's notice and the schedule's streak, never a
-        // `failed` card. Decided from the card NOW, not at launch: resumeRun re-attaches with the link row alone.
-        if (patch.cardFailed && cardId && !cardOutlivesRunFailure(askFindCard(threadId, cardId)?.block)) {
+        // Only a card that is still this run's fails with it: never a series card (#1567), one handed back, or one another
+        // run started since. Decided from the card NOW, not at launch: resumeRun re-attaches with the link row alone.
+        if (patch.cardFailed && cardId && cardFailsWithRun(askFindCard(threadId, cardId)?.block, runId)) {
           flipCard(threadId, cardId, { state: 'failed', error: patch.cardFailed });
         }
         broadcast({
@@ -3598,7 +3598,9 @@ const startRunHandler = async (req, res) => {
       if (!still || (still.block.state !== 'proposed' && !stillOwn)) {
         runs.delete(runId); void planStart.plan?.drop();
         syncKeepAwake();
-        return res.status(409).json({ error: `card is no longer proposed (${still ? still.block.state : 'gone'})` });
+        // Lost to a schedule made in another tab: say the way on, as the gate above does.
+        const lost = still && still.block.state === 'scheduled' ? cardStateRefusal(still.block) : `card is no longer proposed (${still ? still.block.state : 'gone'})`;
+        return res.status(409).json({ error: lost });
       }
       // A series card (#1567) stays `scheduled` — flipped to `started` it would refuse the next occurrence (schedule-card.mjs).
       const series = !!internal && cardFollowsSeries(still.block, internal.ticket);
@@ -5422,6 +5424,9 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   for (const link of askFindRunLinksByPipeline(pipelineId)) {
     try {
       if (!askUpdateRunLink(link.threadId, link.runId, { runId, status: 'running' })) continue;
+      // The card this run started moves with it, so a failure of the resumed run still fails it (cardFailsWithRun).
+      const own = link.cardId ? askFindCard(link.threadId, link.cardId) : null;
+      if (own && own.block.state === 'started' && own.block.runId === link.runId) flipCard(link.threadId, link.cardId, { runId });
       // A PR fix-run card follows quietly: it shows the resumed run itself — no "Run resumed" row.
       const quiet = askLinkIsPrFix(link);
       if (!quiet) {
