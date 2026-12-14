@@ -93,6 +93,7 @@ async function startAndAssertLinked(kind, state, tag) {
   assert.equal(progress[0].state, 'tracked');
   assert.equal(progress[0].id, links[0].cardId);
   assert.ok(progress[0].card.title);
+  assert.deepEqual(progress[0].card.changes, { cardId: card.id, kind }, 'the line names the Changes card that started it');
   assert.ok(progress[0].card.projectKey);
   await waitFor(() => listRunLinks(thread.id).find((l) => l.runId === R)?.pipelineId);
   assert.equal(listRunLinks(thread.id).find((l) => l.runId === R).pipelineId, await pipelineOfRun(R));

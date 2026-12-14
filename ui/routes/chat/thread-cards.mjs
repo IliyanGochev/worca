@@ -72,7 +72,7 @@ const oldFeatureChanges = (card) => card.featureId != null || !card.landing || (
 
 /** Link a run a Changes card just started to the thread and post its `progress` run line below the card (the feature-run
  *  route's pattern; the card's own `applied` wording stays). Never throws: the run has started, so a failure is logged. */
-function trackCardRun(threadId, runId, text) {
+function trackCardRun(threadId, runId, text, changes) {
   try {
     const entry = liveRunEntry(runId);
     const cardId = newAskId('card');
@@ -84,6 +84,7 @@ function trackCardRun(threadId, runId, text) {
       title: (entry && entry.title) || String(text || '').split('\n')[0],
       label: dir.split(/[\\/]/).filter(Boolean).pop() || '',
       status: (entry && entry.status) || null,
+      changes,   // the Changes card that started it: the line reads Started run, as a fix's or a feature's
     };
     const message = askAppendMessage(threadId, { role: 'assistant', text: '', status: 'done', blocks: [{ kind: 'card', id: cardId, state: 'tracked', card }] });
     broadcast({ type: 'ask-message', threadId, message });
@@ -605,7 +606,7 @@ async function askCardHandler(req, res) {
       if (!r.ok) return res.status(r.status || 500).json({ error: r.error, ...(r.code ? { code: r.code } : {}) });
       if (c.landing.kind === 'round') broadcast({ type: 'round-changed', origin: c.landing.target.roundOf });
       const block = flipCard(id, cardId, { state: 'applied', card: { result: { ...r.result, verb: v.verb, where: null } } });
-      if (block && typeof r.result.runId === 'string') trackCardRun(id, r.result.runId, c.text);
+      if (block && typeof r.result.runId === 'string') trackCardRun(id, r.result.runId, c.text, { cardId, kind: c.landing.kind });
       return block ? res.json({ block }) : res.status(409).json({ error: 'card vanished' });
     }
     if (found.block.card && found.block.card.type === 'pull-request') {
