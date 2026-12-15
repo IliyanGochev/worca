@@ -1360,3 +1360,30 @@ test('no live member state draws a stage block or a line under its row: working,
     assert.ok(host.querySelector('.runs-members .runs-item[data-level="member"] > .runs-pick > :is(.status-ring, .status-dot)'), `${name}: its mark says the state`);
   }
 });
+
+test('#1659: an ended status outranks a leftover question, on the row and under Needs you', () => {
+  const ask = { kind: 'questions', step: 'Plan' };
+  for (const [status, word] of [['done', /./], ['stopped', /^Stopped$/], ['error', /^Failed$/]]) {
+    assert.equal(RL.needsYou({ status, ask: true }), false, `${status}: its question cannot be answered`);
+    assert.match(liveRowState({ status, ask }).word, word, `${status}: the row reads its end`);
+    assert.notEqual(liveRowState({ status, ask }).icon, 'ask', status);
+    assert.equal(needsYouItems({ live: [{ pipelineId: 'p1', status, ask: true }], history: [] }).live.length, 0, status);
+  }
+  assert.equal(RL.needsYou({ status: 'running', ask: true }), true, 'a running run\'s question still waits on the person');
+  assert.equal(RL.needsYou({ status: 'error', ask: true, unread: true }), true, 'an unopened failed run still counts, for the failure');
+  assert.equal(RL.needsYou({ status: 'done', ask: true, prNeeds: true }), true, 'and a done run for its PR');
+  assert.equal(liveRowState({ status: 'running', ask }).icon, 'ask');
+});
+
+test('#1659: endedByRow — a saved ended row settles only a parked (paused / interrupted) copy', () => {
+  const tab = ['paused', 'interrupted', 'pausing', 'running', 'starting', 'done', 'stopped', 'error', '', null];
+  const row = ['done', 'stopped', 'error', 'paused', 'interrupted', 'running', 'bogus', '', null];
+  for (const t of tab) {
+    for (const s of row) {
+      const want = (t === 'paused' || t === 'interrupted') && ['done', 'stopped', 'error'].includes(s) ? s : '';
+      assert.equal(RL.endedByRow(t, s), want, `tab ${t}, row ${s}`);
+    }
+  }
+  assert.equal(RL.endedByRow('Paused', 'STOPPED'), 'stopped', 'case does not matter');
+  assert.equal(RL.endedByRow(undefined, undefined), '');
+});
