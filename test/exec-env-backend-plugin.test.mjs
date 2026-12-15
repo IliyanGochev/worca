@@ -5,8 +5,7 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -23,11 +22,12 @@ import { projectKey } from '../src/core/store.mjs';
 import { createLoopbackBackend } from './helpers/loopback-backend.mjs';
 import { writeProjectSettings, runExecEnvOpts } from '../src/core/settings-cascade.mjs';
 import { DEFAULT_SECRET_PATHS } from '../src/core/secret-paths.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'remote execution is POSIX-only' : false, timeout: 180_000 };
 useTempHome(after, 'worca-loopback-plugin-home-');
 // Settings live under $HOME/.worca-cc: never the developer's real file.
-const userHome = mkdtempSync(join(tmpdir(), 'worca-loopback-plugin-user-'));
+const userHome = tmpDir('worca-loopback-plugin-user-');
 const prevEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
 const realGitConfig = join(process.env.HOME || '', '.gitconfig');
 before(() => {
@@ -39,7 +39,7 @@ after(() => {
   rmSync(userHome, { recursive: true, force: true });
 });
 const scratch = []; after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
-const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); scratch.push(d); return d; };
+const tmp = (p) => { const d = tmpDir(p); scratch.push(d); return d; };
 
 function freshRepo() {
   const dir = templateRepo('loopback-plugin-repo', { branch: 'main', user: true, files: { 'seed.txt': 'seed\n' } });
@@ -139,7 +139,7 @@ test('a lost box fails the run cleanly through the generic classifyError', POSIX
 test('the generic guards apply to a second backend: workspace runs are refused at start; every remote engine passes', () => {
   const mk = (o) => createOrchestrator({ projectDir: freshRepo(), prompt: 'x', claude: { mock: true, ...(o.claude || {}) }, execEnv: 'loopback', ...o });
   for (const engine of ['codex', 'copilot', 'cursor']) assert.equal(mk({ claude: { engine } }).execEnvStartRefusal(), null, engine);
-  assert.match(mk({ claude: { engine: 'gemini' } }).execEnvStartRefusal(), /^Loopback execution cannot start: Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Gemini CLI runs locally only for now/);
+  assert.match(mk({ claude: { engine: 'gemini' } }).execEnvStartRefusal(), /^Loopback execution cannot start: Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Antigravity \(AGY\) runs locally only for now/);
   assert.match(wsOrch('loopback').execEnvStartRefusal(), /Loopback execution runs single-project runs only/);
   assert.equal(mk({}).execEnvStartRefusal(), null);
 });

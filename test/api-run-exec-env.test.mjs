@@ -4,13 +4,13 @@
 // adds nothing to the run options even when the user default is e2b.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 let sandboxHome, srv, base, runs, projectDir, getDb;
@@ -20,7 +20,7 @@ const post = async (p, b) => { const r = await fetch(`${base}${p}`, { method: 'P
 const get = async (p) => { const r = await fetch(`${base}${p}`); return { status: r.status, body: await r.json() }; };
 const saveUser = async (obj) => {
   await mkdir(join(sandboxHome, '.worca-cc'), { recursive: true });
-  await writeFile(join(sandboxHome, '.worca-cc', 'settings.json'), JSON.stringify(obj));
+  await writeFile(join(sandboxHome, '.worca-cc', 'settings.json'), JSON.stringify({ chat: { replyToRuns: false }, ...obj }));   // the reply stays off
 };
 async function until(pred, ms = 60_000) {
   const t0 = Date.now();
@@ -29,12 +29,13 @@ async function until(pred, ms = 60_000) {
 }
 
 before(async () => {
-  sandboxHome = await mkdtemp(join(tmpdir(), 'worca-cc-execenv-home-'));
+  sandboxHome = tmpDir('worca-cc-execenv-home-');
   for (const k of ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_MOCK']) prevEnv[k] = process.env[k];
   process.env.HOME = sandboxHome; process.env.USERPROFILE = sandboxHome;
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.WORCA_MOCK = '1';
   const mod = await import('../ui/server.mjs');
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   ({ runs } = mod);
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));

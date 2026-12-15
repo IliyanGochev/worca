@@ -206,13 +206,13 @@ test('a team-cap question on the way keeps the engine on the re-send', async () 
   assert.deepEqual([ctx.resumes[1].engine, ctx.resumes[1].pastTeamCap], ['claude', true]);
 });
 
-test('run page banner: a usage limit an engine hit offers "Resume on <other>", at every level', async () => {
+test('run page row: a usage limit an engine hit offers "Resume on <other>", at every level', async () => {
   const ctx = await boot({ level: 'simple' });
   const page = await pausedRun(ctx, { done: { reason: 'usage_limit', detail: "You've hit your usage limit · try again at 3:47 PM", limitEngine: 'codex' } });
-  const btn = page.querySelector('.rd-ov-state .rd-ov-switch');
-  assert.ok(btn, 'the banner carries the button');
+  const btn = page.querySelector('.rov-need[data-need="usage-limit"] .rd-ov-switch');
+  assert.ok(btn, 'the row that needs you carries the button');
   assert.equal(btn.textContent, 'Resume on Claude Code');
-  assert.match(page.querySelector('.rd-ov-copy').textContent, /Resume after the reset\./);
+  assert.match(page.querySelector('.rov-need[data-need="usage-limit"] .rov-need-text').textContent, /Resume after the reset\./);
   btn.click();
   await ctx.settle();
   assert.equal(modal(ctx.doc).message, NOTE);
@@ -221,7 +221,7 @@ test('run page banner: a usage limit an engine hit offers "Resume on <other>", a
   assert.equal(ctx.resumes.at(-1).engine, 'claude');
 });
 
-test('run page banner: other pauses, and a limit that was not the engine\'s, offer no switch', async () => {
+test('run page row: other pauses, and a limit that was not the engine\'s, offer no switch', async () => {
   for (const done of [
     { reason: 'usage_limit', detail: "OpenRouter's free-model requests for today are used up" },
     { reason: 'error', detail: 'disk full', limitEngine: 'codex' },
@@ -336,7 +336,7 @@ test('run page: a paused Codex run lists every other engine; the third clone res
   page.querySelector('.rd-resume-more').click();
   await ctx.settle();
   const items = [...page.querySelectorAll('.rd-resume-menu .resume-on-other')].filter((i) => !i.hidden);
-  assert.deepEqual(items.map((i) => [i.dataset.engine, i.querySelector('b').textContent]), [['claude', 'Resume on Claude Code'], ['copilot', 'Resume on GitHub Copilot'], ['cursor', 'Resume on Cursor'], ['gemini', 'Resume on Gemini CLI'], ['goose', 'Resume on Goose'], ['opencode', 'Resume on OpenCode'], ['qwen', 'Resume on Qwen Code']]);
+  assert.deepEqual(items.map((i) => [i.dataset.engine, i.querySelector('b').textContent]), [['claude', 'Resume on Claude Code'], ['copilot', 'Resume on GitHub Copilot'], ['cursor', 'Resume on Cursor'], ['gemini', 'Resume on Antigravity (AGY)'], ['goose', 'Resume on Goose'], ['opencode', 'Resume on OpenCode'], ['qwen', 'Resume on Qwen Code']]);
   items[2].querySelector('b').click();
   await ctx.settle();
   assert.equal(modal(ctx.doc).title, 'Resume on Cursor?');
@@ -388,7 +388,7 @@ test('History detail menu: one item per other engine, ready or not; the third on
   assert.deepEqual(items.map((i) => [i.dataset.engine, i.querySelector('b').textContent, i.querySelector('small').textContent]),
     [['claude', 'Resume on Claude Code', NOTE], ['copilot', 'Resume on GitHub Copilot', "Starts the paused step fresh; a model GitHub Copilot cannot run falls back to its default."],
       ['cursor', 'Resume on Cursor', "Starts the paused step fresh; a model Cursor cannot run falls back to its default."],
-      ['gemini', 'Resume on Gemini CLI', 'Starts the paused step fresh; a model Gemini CLI cannot run falls back to its default.'],
+      ['gemini', 'Resume on Antigravity (AGY)', 'Starts the paused step fresh; a model Antigravity (AGY) cannot run falls back to its default.'],
       ['goose', 'Resume on Goose', "Starts the paused step fresh; a model Goose cannot run falls back to its default."],
       ['opencode', 'Resume on OpenCode', 'Starts the paused step fresh; a model OpenCode cannot run falls back to its default.'],
       ['qwen', 'Resume on Qwen Code', 'Starts the paused step fresh; a model Qwen Code cannot run falls back to its default.']]);
@@ -457,7 +457,7 @@ test('an E2B run says so: History detail chip, live header segment (and "waiting
   assert.equal(seg()?.textContent, 'E2B sandbox');
 });
 
-test('a local run shows no sandbox chip; its run page says "not sandboxed" (native install) instead of a backend', async () => {
+test('a local run shows no sandbox chip; and its run page names no backend', async () => {
   const ctx = await boot({ fetchHandler: histFetch('claude', { pauseReason: 'error', limitEngine: null }) });
   ctx.go(`history/${KEY}/fcec04e8`);
   await ctx.settle(8);
@@ -465,8 +465,7 @@ test('a local run shows no sandbox chip; its run page says "not sandboxed" (nati
   assert.equal(ctx.doc.querySelector('#hist-detail .hd-meta .hd-exec-env'), null);
   const page = await pausedRun(await boot(), { engine: 'claude' });
   const seg = page.querySelector('.rd-meta .rd-exec-env');
-  assert.ok(!seg || seg.classList.contains('rd-not-sandboxed'), 'no backend segment on a local run');
-  if (seg) assert.equal(seg.textContent, 'not sandboxed');
+  assert.ok(!seg, 'no exec-env segment on a local run');
 });
 
 test('a refused resume names the harness that refused it, a refusal the consent cannot lift included', async () => {

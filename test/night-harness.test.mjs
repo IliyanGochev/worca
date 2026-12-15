@@ -3,8 +3,7 @@
 // through answer(id, payload, 'night-mode'), guardrails pause, and the per-run switch.
 import { test, after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { isPause } from '../src/core/run-harness.mjs';
@@ -14,11 +13,12 @@ import { seedPipeline } from './helpers/db-seed.mjs';
 import { artifactPaths, recordArtifact } from '../src/core/artifacts.mjs';
 import { writeNightDecision } from '../src/core/night/store.mjs';
 import { recordCostDelta } from '../src/core/cost-budget.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);                                  // sqlite under WORCA_HOME
 let home; const prev = {};                           // settings.json under HOME
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'worca-night-h-'));
+  home = tmpDir('worca-night-h-');
   for (const k of ['HOME', 'USERPROFILE']) { prev[k] = process.env[k]; process.env[k] = home; }
 });
 after(async () => {
@@ -264,7 +264,7 @@ test('analysis strategy books the nightDecider call on the run', async () => {
 });
 
 test('the review reads task.md and only the newest plan from the store, never superseded versions', async () => {
-  const projectDir = await mkdtemp(join(tmpdir(), 'night-plans-'));
+  const projectDir = tmpDir('night-plans-');
   const { id, dir } = await seedPipeline(projectDir, { title: 'plans' });
   await writeFile(join(dir, 'task.md'), '# task');
   const { root } = artifactPaths(projectDir);
@@ -379,7 +379,7 @@ for (const how of ['run override', 'global toggle']) {
 }
 
 test('night counters continue from the DB (a resumed run does not restart them at 0)', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-night-h19-'));
+  const dir = tmpDir('worca-night-h19-');
   try {
     const { id: pid } = await seedPipeline(dir);
     writeNightDecision(pid, { questionId: 'old-1', kind: 'clarify', choice: 'x', strategy: 'weights', flagged: true });
@@ -399,7 +399,7 @@ test('night counters continue from the DB (a resumed run does not restart them a
 });
 
 test('the night spend cap ignores attended daytime spend and counts the unattended stretch', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'worca-night-h20-'));
+  const dir = tmpDir('worca-night-h20-');
   try {
     const { id: pid } = await seedPipeline(dir);
     const at = (iso) => Date.parse(iso);
@@ -588,24 +588,26 @@ test('openedAt follows the always-wait list while the question is open', async (
   assert.equal(orch.state.night.openedAt, '2026-09-27T12:00:00.000Z', 'the re-arm publishes the open time');
 });
 
-// Shaper small runs C3 (D16): a stop question waits for the person; a --yes run keeps dev's automatic answer.
+// Shaper small runs C3 (D16) went with the old Shaper (08-11): a `stop` field on an ask changes nothing; a gate carrying one
+// is Away's like any gate, and a --yes run keeps dev's automatic answer.
 const STOP = { reason: 'objection', run: 8, pick: 'another', options: [{ value: 'another', payload: { decision: 'another' } }, { value: 'continue', payload: { decision: 'continue' } }] };
-test('C3: _nightLeavesToPerson is true for a gate and a plan ask with stop; away mode never decides one', async () => {
+test('C3 gone: a stop field leaves nothing to the person; away mode decides the gate, and the ask carries no stop', async () => {
   await setNightMode({ enabled: true, graceMinutes: 1, strategy: 'weights', window: null });
   await setNightModeToggle('on');
   const clock = fakeClock();
   const orch = createOrchestrator({ projectDir: '/tmp/night-h-stop', nightClock: clock });
-  assert.equal(orch._nightLeavesToPerson({ kind: 'gate', stop: STOP }), true);
-  assert.equal(orch._nightLeavesToPerson({ kind: 'plan', plan: { file: 'p.md' }, stop: { ...STOP, reason: 'check' } }), true);
+  assert.equal(orch._nightLeavesToPerson({ kind: 'gate', stop: STOP }), false);
+  assert.equal(orch._nightLeavesToPerson({ kind: 'plan', plan: { file: 'p.md', check: { ok: true } }, stop: { ...STOP, reason: 'check' } }), false);
+  assert.equal(orch._nightLeavesToPerson({ kind: 'plan', plan: { file: 'p.md', check: { ok: false } } }), true, 'a plan the rule leaves still waits');
   assert.equal(orch._nightLeavesToPerson({ kind: 'gate' }), false);
   let decided = 0;
   orch._nightDecide = async () => { decided += 1; };
   const p = orch._ask({ id: 'g-stop', kind: 'gate', issues: [], wireId: 'w9', deliveryNo: 3, stop: STOP });
   p.catch(() => {});
   await clock.tick(60 * 60_000);
-  assert.equal(decided, 0);
+  assert.equal(decided, 1);
   assert.equal(orch.pendingQuestion?.id, 'g-stop');
-  assert.equal(orch.pendingQuestion.stop.reason, 'objection');
+  assert.equal(Object.hasOwn(orch.pendingQuestion, 'stop'), false);
 });
 
 test('C3: under --yes a gate stop gets dev\'s continue and no "decided by you" line', async () => {

@@ -30,7 +30,7 @@ export const ENGINES = Object.freeze({
   codex: Object.freeze({ label: 'OpenAI Codex', models: true, cost: true, subagents: true, helpers: true, beta: true, signin: false, chat: Object.freeze({ images: true, pdfs: false }), sandbox: true }),
   copilot: Object.freeze({ label: 'GitHub Copilot', models: true, cost: false, subagents: true, helpers: true, beta: true, signin: false, chat: Object.freeze({ images: true, pdfs: true }), sandbox: true }),
   cursor: Object.freeze({ label: 'Cursor', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: false, pdfs: false, verified: false }), sandbox: true }),
-  gemini: Object.freeze({ label: 'Gemini CLI', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
+  gemini: Object.freeze({ label: 'Antigravity (AGY)', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: false, sandbox: false }),
   goose: Object.freeze({ label: 'Goose', models: true, cost: true, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: false }), sandbox: false }),
   opencode: Object.freeze({ label: 'OpenCode', models: true, cost: true, subagents: true, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
   qwen: Object.freeze({ label: 'Qwen Code', models: true, cost: false, subagents: false, helpers: false, beta: true, signin: true, chat: Object.freeze({ images: true, pdfs: true }), sandbox: false }),
@@ -87,6 +87,15 @@ export function chatSwitchChanges(from, to) {
   if (a.pdfs && !b.pdfs) out.push({ key: 'pdfs', text: `${L} cannot view PDFs.` });
   if (ENGINES[from].cost && !ENGINES[to].cost) out.push({ key: 'cost', text: `${L} reports no cost: worca prices its replies from the model's price on the Models page, and a per-turn cost cap refuses a model with none.` });
   return out;
+}
+
+/** The engines whose run path pins a project-agent (sub-agent) model different from the node's: Claude, through the Task
+ *  tool's aliases. Every other engine runs its sub-agents on the node's model. */
+export const SUBAGENT_MODEL_ENGINES = Object.freeze(['claude']);
+
+/** Can a run on `engine` pin a distinct sub-agent model? A missing engine is Claude. */
+export function pinsSubagentModel(engine) {
+  return SUBAGENT_MODEL_ENGINES.includes(engine || 'claude');
 }
 
 /** The engines still in beta: every engine picker marks them. */

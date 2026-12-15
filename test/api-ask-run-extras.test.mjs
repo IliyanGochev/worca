@@ -3,8 +3,7 @@
 // GET /api/ask/runs/:id carries it as `extras` with the last (newest) artifacts and the PR — null while a run is not over.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
@@ -14,6 +13,7 @@ import { recordArtifact, persistPrState, prTargetsOfRun } from '../src/core/arti
 import { markUnread, prStatusKey } from '../src/core/pr-status-cache.mjs';
 import { noProjectWorkDir } from '../src/core/store.mjs';
 import { runCardResults, lastArtifactsWindow, RUN_CARD_ARTIFACTS } from '../src/core/ask/run-card-extras.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);                       // WORCA_HOME is a temp dir from here on; db.mjs opens lazily
 let mod, srv, base;
@@ -30,7 +30,7 @@ after(async () => {
   closeDbForTests();
   for (const d of tmpDirs) await rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {});
 });
-async function makeProjectDir() { const d = await mkdtemp(join(tmpdir(), 'worca-cc-ask-extras-')); tmpDirs.push(d); return d; }
+async function makeProjectDir() { const d = tmpDir('worca-cc-ask-extras-'); tmpDirs.push(d); return d; }
 
 const RESULTS = {
   summary: { filesNew: 1, filesChanged: 2, filesDeleted: 0, linesAdded: 40, linesRemoved: 7, blockingIssues: 0, nitpicks: 0 },
@@ -125,10 +125,10 @@ test('runCardResults: checks add up across projects; churn counts removals; exac
   assert.equal(six.extras.moreArtifacts, false, 'every artifact is already a chip');
 });
 
-test('runCardResults passes a single-project checklist tally through as numbers, and never a workspace one (spec D7)', () => {
+test('runCardResults carries no checklist tally, for one project or a workspace (plan 08, 08-8a)', () => {
   const summary = { filesNew: 0, filesChanged: 0 };
   const cl = { met: '1', unmet: 1, na: 0, missing: 2, total: 4, cycle: 2 };
-  assert.deepEqual(runCardResults({ summary, checklist: cl }).checklist, { met: 1, unmet: 1, na: 0, missing: 2, total: 4 });
+  assert.equal(Object.hasOwn(runCardResults({ summary, checklist: cl }), 'checklist'), false);
   assert.equal(Object.hasOwn(runCardResults({ summary }), 'checklist'), false);
   assert.equal(Object.hasOwn(runCardResults({ summary, perProject: { 'a-00000001': {} }, checklist: cl }), 'checklist'), false);
 });
@@ -169,4 +169,11 @@ test('GET /api/ask/runs/:id: a finished run whose PR was never read says prUnkno
   await markUnread(prStatusKey(target));
   const extras = await read();
   assert.deepEqual([extras.pr, extras.prUnknown], [null, true]);
+});
+
+test('prTargetsOfRun: a branch dropped as unchanged (07-3 C14) is no PR target (a newer run may reuse its name)', async () => {
+  const projectDir = await makeProjectDir();
+  const { id } = await seedPipeline(projectDir, { title: 'Dropped', status: 'error', steps: [],
+    branch: { source: 'main', feature: 'worca-cc/dropped', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } } });
+  assert.deepEqual(prTargetsOfRun(id), []);
 });

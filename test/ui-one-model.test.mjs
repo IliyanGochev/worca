@@ -1,14 +1,16 @@
 // test/ui-one-model.test.mjs — spec §5.3: the same recorded run state gives the same dot, symbol, word, status line
-// and actions on the Runs list row, the chat run card and the run page. Fails if Needs you / Failed is a plain dot.
+// and actions on the Runs list row and the run page, and the same state and dot on the chat's run line (chat flow
+// plan C18: the line says the run page head's words). Fails if Needs you / Failed is a plain dot.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { checkRows } from './helpers/rows.mjs';
-import { runModel, groupModel, MENU_ACTIONS, HEAD_ACTIONS } from '../src/shared/run-model.mjs';
+import { runModel, groupModel, isFinishedState, MENU_ACTIONS, HEAD_ACTIONS } from '../src/shared/run-model.mjs';
+import { runRing } from '../src/shared/run-ring.mjs';
 import { buildRunsModel, renderRunsList, memberPrsOf } from '../ui/public/runs-list.mjs';
-import { createChatRunCard } from '../ui/public/chat/run-card.mjs';
-import { paintRunStatus, paintStateLine, syncActions, statusText, statusSplit, stageBarOf, memberStatusText } from '../ui/public/run-status-card.mjs';
+import { createRunLineRow } from '../ui/public/chat/run-line-row.mjs';
+import { paintRunStatus, paintStateLine, syncActions, statusText, statusSplit, stageBarOf } from '../ui/public/run-status-card.mjs';
 import { buildGroupPage, paintGroupPage } from '../ui/public/group-page.mjs';
 import { createAlerts, ALERT_KEYS } from '../ui/public/alerts.mjs';
 import { RUN_STATE_ROWS, NOW, REPLAY_FRAMES } from './helpers/run-states.mjs';
@@ -31,18 +33,19 @@ function listFacts(doc, run, state) {
   host.append(...renderRunsList(doc, buildRunsModel({ live: [], history: [], scheduled: [], groups: [], now: NOW, ...src })));
   const item = host.querySelector('.runs-item[data-level="top"]');
   const a = item.querySelector('.runs-row');
-  return { state: a.dataset.state, word: item.dataset.stateWord, line: a.dataset.line, dot: item.querySelector('.runs-pick > .status-dot') };
+  return { state: a.dataset.state, word: item.dataset.stateWord, line: a.dataset.line, dot: item.querySelector('.runs-pick > .status-dot'),
+    ring: item.querySelector('.runs-pick > .status-ring') };
 }
 
-function cardFacts(doc, run) {
-  const card = createChatRunCard({ doc, win: doc.defaultView, ident: { cardId: 'c1', runId: 'r1', pipelineId: 'p1', title: 'Store tags' },
-    snapshot: null, ctx: {}, controls: { memoFor: () => ({}), groupOf: () => null, paintQuestion: () => null, releaseQuestion: () => {},
-      modelOpts: () => ({ now: NOW, timeZone: 'UTC' }) } });   // the same clock as pageFacts: the waiting line carries a time
-  card.update({ source: 'live', runId: 'r1', pipelineId: 'p1', title: 'Store tags', status: run.status || '', pendingQuestion: run.pendingQuestion || null, run });
-  const st = card.el.querySelector('.run-status');
-  return { state: st.dataset.state, word: st.dataset.word, line: st.dataset.line, text: st.dataset.text,
-    dot: card.el.querySelector('.ask-rc-head > .status-dot'),
-    actions: [...card.el.querySelectorAll('[data-model-action]')].filter((b) => !b.hidden && !b.closest('[hidden]')).map((b) => b.dataset.modelAction) };
+/** The chat's run line (C18) over the same recorded run, as a run this tab has live. */
+function lineFacts(doc, run) {
+  const snap = { source: 'live', runId: 'r1', pipelineId: 'p1', title: 'Store tags', status: run.status || '', pendingQuestion: run.pendingQuestion || null,
+    run, terminal: ['done', 'stopped', 'error', 'interrupted'].includes(run.status) };
+  const store = { get: () => snap, byPipeline: () => snap, subscribe: () => () => {} };
+  const row = createRunLineRow({ doc, ctx: { fetch: null }, store, ident: { runId: 'r1', pipelineId: 'p1', title: 'Store tags' }, now: () => NOW });
+  const facts = { state: row.el.dataset.state, text: row.el.dataset.text, dot: row.el.querySelector(':scope > .status-dot') };
+  row.destroy();
+  return facts;
 }
 
 /** The run page's status card and header actions, painted as paintRdStatus paints them (the boot test below proves the wiring). */
@@ -66,33 +69,44 @@ const assertDot = (dot, { dot: want, symbol }, word, where) => {
   } else assert.equal(dot.querySelector('svg'), null, `${where}: a plain dot`);
 };
 
-test('§5.3 one model: list row, chat card and run page agree for every §2.1 state', async () => {
+test('§5.3 one model: list row, chat line and run page agree for every §2.1 state', async () => {
   await checkRows(RUN_STATE_ROWS.map((row) => ({ name: row.state, run: () => {
     const doc = trackDom(new JSDOM('<!doctype html><body></body>')).window.document;
     const m = runModel(row.run, { now: NOW, timeZone: 'UTC' });
     assert.equal(m.state, row.state, 'the recorded state lands in its §2.1 row');
     const list = listFacts(doc, row.run, row.state);
-    const card = cardFacts(doc, row.run);
+    const line = lineFacts(doc, row.run);
     const page = pageFacts(doc, row.run);
-    for (const [where, f] of [['list', list], ['card', card], ['page', page]]) {
+    // A list row wears the status ring in the dot's place (run-ring.mjs); Needs you and Failed keep the dot's symbol.
+    const ring = runRing(m, row.run);
+    for (const [where, f] of [['list', list], ['page', page]]) {
       assert.equal(f.state, row.state, `${where}: state`);
       assert.equal(f.word, m.word, `${where}: word`);
-      assertDot(f.dot, row, m.word, where);
+      if (where === 'list' && ring) {
+        assert.equal(f.ring.dataset.form, ring.form, 'list: the ring\'s form is the state\'s');
+        assert.equal(f.dot, null, 'list: the ring stands in the dot\'s place');
+      } else {
+        if (where === 'list') assert.equal(f.ring, null, 'list: no ring for a state the dot\'s symbol says');
+        assertDot(f.dot, row, m.word, where);
+      }
     }
-    assert.equal(card.line, page.line, 'card and page: the same status line');
-    assert.equal(card.text, page.text, 'card and page: the same visible status text');
-    assert.equal(card.text, statusText(m, { stageBar: row.bar }).text);
-    assert.doesNotMatch(card.text, /· step ·|^Step ·/, 'no bare "step" on any surface');
+    // The chat's line is the run's anchor: its state is the model's and so is its dot's colour, but the dot is plain
+    // (the word after the name says Needs you or Failed, so no "?" or "!") and a bare check once the run is finished.
+    assert.equal(line.state, row.state, 'line: state');
+    if (isFinishedState(row.state)) {
+      assert.ok(line.dot.classList.contains('is-check') && line.dot.querySelector('svg.status-ic'), 'line: a finished run is a check');
+    } else assertDot(line.dot, { dot: row.dot, symbol: null }, m.word, 'line');
+    assert.equal(page.text, statusText(m, { stageBar: row.bar }).text, 'page: the visible status text');
+    for (const [where, t] of [['page', page.text], ['line', line.text]]) assert.doesNotMatch(t, /· step ·|^Step ·/, `${where}: no bare "step"`);
     if (row.state === 'working') assert.equal(page.text, m.barLine ? `Working · ${m.barLine}` : 'Working', 'the bar names the stage');
     if (row.state !== 'waiting') assert.equal(list.line, m.line, 'list: the canonical line (data-line)');
-    assert.deepEqual(card.actions, m.actions, 'card: the model actions, in order');
     assert.deepEqual(page.actions, m.actions, 'page: the model actions, in order');
   } })));
 });
 
-// §5a.5: the Needs you alert says what the list row and the card say. The fake Notification, hidden tab and notify
+// §5a.5: the Needs you alert says what the list row says. The fake Notification, hidden tab and notify
 // flag are test/alerts.test.mjs setup()'s, copied here (no shared harness, by convention).
-test('§5a.5 one model: a Needs you alert\'s body equals the card\'s and the list row\'s data-line', () => {
+test('§5a.5 one model: a Needs you alert\'s body equals the model\'s line and the list row\'s data-line', () => {
   const row = RUN_STATE_ROWS.find((r) => r.state === 'needs-you');
   const dom = trackDom(new JSDOM('<!doctype html><head><title>Worca</title></head><body></body>'));
   const doc = dom.window.document;
@@ -106,7 +120,7 @@ test('§5a.5 one model: a Needs you alert\'s body equals the card\'s and the lis
     win: Object.assign(new dom.window.EventTarget(), { focus() {} }), drawFavicon: () => Promise.resolve(null) });
   alerts.onQuestion({ runId: 'r1', title: 'Store tags', line: runModel(row.run, { now: NOW, timeZone: 'UTC' }).line }, { id: 'q1', kind: row.run.pendingQuestion.kind });
   assert.equal(N.shown.length, 1);
-  assert.equal(N.shown[0].body, cardFacts(doc, row.run).line, 'the card\'s data-line');
+  assert.equal(N.shown[0].body, runModel(row.run, { now: NOW, timeZone: 'UTC' }).line, 'the model\'s line');
   assert.equal(N.shown[0].body, listFacts(doc, row.run, row.state).line, 'the list row\'s data-line');
 });
 
@@ -126,42 +140,40 @@ const ROUND_ROWS = [
 
 function groupMemberFacts(doc, run) {
   const done = { status: 'done', endReached: true };
-  const model = groupModel({ kind: 'feature', title: 'Run tags', members: [done, run, { ticket: { status: 'scheduled', after: { index: 2 } } }] }, { now: NOW, timeZone: 'UTC' });
-  const row = { kind: 'chain', groupKind: 'feature', groupId: 'feat_1', title: 'Run tags', model, count: model.count.text, planning: null,
+  const model = groupModel({ kind: 'chain', title: 'Run tags', members: [done, run, { ticket: { status: 'scheduled', after: { index: 2 } } }] }, { now: NOW, timeZone: 'UTC' });
+  const row = { kind: 'chain', groupKind: 'chain', groupId: 'g_1', title: 'Run tags', model, count: model.count.text,
     members: model.members.map((m, i) => ({ position: i + 1, title: `Slice ${i + 1}`, href: '#runs', model: m })) };
   const page = buildGroupPage(doc);
-  paintGroupPage(page, { row, project: '', tab: 'runs', overview: false },
-    { onAction: () => {}, onTab: () => {}, mountQuestion: () => {}, mountOverview: () => {}, mountDecisions: () => {}, logsHref: () => '#' });
-  const li = page.querySelectorAll('.run-member')[1];
-  return { rows: page.querySelectorAll('.run-member').length, text: li.querySelector('.run-member-line').textContent,
-    dot: li.querySelector('.status-dot'), pr: li.querySelector('.run-member-pr').textContent, state: li.dataset.state };
+  paintGroupPage(page, { row, project: '', tab: 'runs' },
+    { onAction: () => {}, onTab: () => {}, mountQuestion: () => {}, mountDecisions: () => {}, logsHref: () => '#' });
+  const li = page.querySelectorAll('.gruns-row')[1];
+  return { rows: page.querySelectorAll('.gruns-row').length, text: li.querySelector('.gruns-line').textContent,
+    dot: li.querySelector('.status-dot'), pr: li.querySelector('.gruns-pr').textContent, mark: li.dataset.mark };
 }
 
-test('D22 / D23: rounds and Watch PR read the same on the list row, the card, the run page and the group page', async () => {
+test('D22 / D23: rounds and Watch PR read the same on the list row, the chat line, the run page and the group page', async () => {
   await checkRows(ROUND_ROWS.map((row) => ({ name: row.name, run: () => {
     const doc = trackDom(new JSDOM('<!doctype html><body></body>')).window.document;
     const m = runModel(row.run, { now: NOW, timeZone: 'UTC' });
     assert.equal(m.state, row.state);
     assert.match(m.line, row.line, 'the model words it');
     const list = listFacts(doc, row.run, row.state === 'working' ? 'working' : 'ready');
-    const card = cardFacts(doc, row.run);
+    const line = lineFacts(doc, row.run);
     const page = pageFacts(doc, row.run);
     const member = groupMemberFacts(doc, row.run);
     assert.equal(list.line, m.line, 'list: data-line');
-    for (const [where, f] of [['list', list], ['card', card], ['page', page], ['group page', member]]) {
+    for (const [where, f] of [['list', list], ['line', line], ['page', page]]) {
       assert.equal(f.state, row.state, `${where}: state`);
       // QA 6: a stopped Watch PR is a PR-driven Needs you: the plain amber dot (symbol null) everywhere.
       if (row.symbol !== undefined) assertDot(f.dot, { dot: 'amber', symbol: row.symbol }, 'Needs you', where);
     }
-    for (const [where, f] of [['card', card], ['page', page]]) {
-      assert.equal(f.text, statusText(m).text, `${where}: the same status text`);
-    }
+    assert.equal(page.text, statusText(m).text, 'page: the status text');
     // QA 4: a member row's text never repeats its own PR chip ("In review · PR #759" → "In review").
-    assert.equal(member.text, memberStatusText(m), 'group page: the member status text');
+    assert.ok(member.text && !/PR #/.test(member.text), 'group page: the member line is the status words, never its own PR chip');
+    assert.ok(member.dot && member.mark, 'group page: the member row has its mark');
     assert.equal(member.rows, 3, 'a round adds no member row');
     if (row.pr) assert.match(member.pr, new RegExp(row.pr), 'the member row\'s PR chip');
     if (row.actions) {
-      assert.deepEqual(card.actions, row.actions, 'card actions');
       assert.deepEqual(page.actions, row.actions, 'page actions');
     }
   } })));
@@ -172,9 +184,6 @@ const asking = REPLAY_FRAMES.find((f) => f.pendingQuestion);
 const workingFrame = RUN_STATE_ROWS.find((r) => r.state === 'working').run;
 const frameOf = (f, over = {}) => ({ type: 'state', runId: 'r1', id: 'p1', status: f.status, stepper: f.stepper, steps: f.steps, active: f.active,
   endReached: f.endReached, tokens: f.tokens, progressFacts: f.progressFacts, subAgents: [], totalCostUsd: 1, ...over });
-/** Slice 3 (D5): the run page words a failed run "Failed · Build · Implementation"; the list and the card keep the model's
- *  "Build · failed · Implementation". */
-const pageLine = (line) => line.replace(/^(.*?) · failed(?: · (.*))?$/, (_, a, b) => ['Failed', a, b].filter(Boolean).join(' · '));
 const shownActions = (root) => [...root.querySelectorAll('[data-model-action]')].filter((b) => !b.hidden && !b.closest('[hidden]')).map((b) => b.dataset.modelAction);
 
 // `row`: the run's History row (the live page reads a finished run's PR and Watch from it, as app.js rdModelRun does).
@@ -185,23 +194,27 @@ async function runPage(frames, { row = null } = {}) {
   ctx.go('running/r1');
   await ctx.settle(6);
   const doc = ctx.window.document;
-  return { ctx, doc, block: doc.querySelector('#run-detail .rd-sheet .run-status'), bar: doc.querySelector('#run-detail .rd-bar-end') };
+  return { ctx, doc, block: doc.querySelector('#run-detail .rd-header > .run-state-line'), bar: doc.querySelector('#run-detail .rd-bar-end') };
 }
 
-test('§5.3 boot: #running/r1 paints the one status block and the model actions (needs you, failed, working, a round)', async () => {
+test('§5.3 boot: #running/r1 paints the state line and the model actions (needs you, failed, working, a round)', async () => {
   const roundOf = { pipelineId: 'p1', round: 2, request: 'add a filter', by: 'person' };
   const CASES = [
     { name: 'needs you', frames: [frameOf(asking, { status: 'running' }), { type: 'question', runId: 'r1', ...asking.pendingQuestion }],
-      raw: { ...asking, status: 'running' }, symbol: 'question' },
-    { name: 'failed', frames: [frameOf(workingFrame, { status: 'error', active: [] })], raw: { ...workingFrame, status: 'error', active: [] }, symbol: 'alert' },
-    { name: 'working', frames: [frameOf(workingFrame)], raw: workingFrame, symbol: null },
-    { name: 'round 2', frames: [frameOf(workingFrame, { branch: { feature: 'feat/x', roundOf } })], raw: { ...workingFrame, branch: { feature: 'feat/x', roundOf } }, symbol: null },
+      raw: { ...asking, status: 'running' }, symbol: 'question', line: 'Needs you · Clarify · 2 questions' },
+    { name: 'failed', frames: [frameOf(workingFrame, { status: 'error', active: [] })], raw: { ...workingFrame, status: 'error', active: [] }, symbol: 'alert',
+      line: 'Failed · Clarify' },
+    { name: 'working', frames: [frameOf(workingFrame)], raw: workingFrame, symbol: null, line: 'Working · Clarify' },
+    { name: 'round 2', frames: [frameOf(workingFrame, { branch: { feature: 'feat/x', roundOf } })], raw: { ...workingFrame, branch: { feature: 'feat/x', roundOf } },
+      symbol: null, line: 'Running · Clarify · Round 2' },
   ];
   await checkRows(CASES.map((c) => ({ name: c.name, run: async () => {
     const { block, bar } = await runPage(c.frames);
     const m = runModel({ ...c.raw, pendingQuestion: c.raw.pendingQuestion || null, pr: null });
+    // Run page restyle run 08: the card has no status block; the header's state line says the state, the step the run
+    // line is on (C18) and the reason.
     assert.equal(block.dataset.state, m.state);
-    assert.equal(block.dataset.line, m.state === 'failed' ? pageLine(m.line) : m.line);
+    assert.equal(block.dataset.text, c.line);
     // Slice 2: Archive and Report live in the run page's ⋯, never in its bar; slice 3: the head actions in the card head;
     // the one-level page draws the waiting question under its header, so no Answer there.
     assert.deepEqual(new Set(shownActions(bar)), new Set(m.actions.filter((id) => !MENU_ACTIONS.includes(id) && !HEAD_ACTIONS.includes(id) && id !== 'answer')), 'the bar shows the model actions');
@@ -308,17 +321,15 @@ test('§5.3 boot: the finished page owns its Resume for a resumable paused row, 
       doc.getElementById('confirm-cancel').click();
       await hd.settle(ctx.window, 4);
     } },
-    { name: 'failed: the saved state\'s ledger gives the card\'s line (stage and failed step), not a bare "Failed"', run: async () => {
+    { name: 'failed: the saved state\'s ledger gives the model\'s line (stage and failed step), not a bare "Failed"', run: async () => {
       const failed = RUN_STATE_ROWS.find((r) => r.state === 'failed').run;
       const { doc } = await finishedPage({ row: { ...hd.ROW, status: 'error' },
         detail: { ...hd.DETAIL, state: { ...hd.DETAIL.state, status: 'error', stepper: failed.stepper, steps: failed.steps, active: [],
           progressFacts: failed.progressFacts || null } } });
-      const block = doc.querySelector('#hist-detail .hd-glance .rd-sheet .run-status');
-      const card = cardFacts(trackDom(new JSDOM('<!doctype html><body></body>')).window.document, failed);
+      const block = doc.querySelector('#hist-detail .hd-header > .run-state-line');
       assert.equal(block.dataset.state, 'failed');
-      assert.notEqual(block.dataset.line, 'Failed', 'the stage is known from the saved state');
-      assert.equal(block.dataset.line, pageLine(card.line), 'page and card: the same status line, the page in its own order (D5)');
-      assert.match(block.dataset.line, /^Failed · /);
+      assert.equal(runModel(failed, { now: NOW, timeZone: 'UTC' }).line, 'Plan · failed · Clarify', 'the model words the stage and the failed step');
+      assert.equal(block.dataset.text, 'Failed · Clarify', 'the page\'s state line names the failed step where the stage was (C18)');
     } },
     { name: 'workspace, a conflicting member PR: the page reads the same rollup as its Runs row (#784)', run: async () => {
       const gh = (n, more = {}) => ({ state: 'OPEN', url: `https://github.com/o/r/pull/${n}`, number: n, isDraft: false, mergeable: 'UNKNOWN', ...more });
@@ -327,18 +338,18 @@ test('§5.3 boot: the finished page owns its Resume for a resumable paused row, 
           survived: true, affected: true, added: 1, removed: 0, pr })) };
       // A workspace record loads from /api/workspaces/…/runs/:id (app.js historyDetailUrl).
       const { doc } = await finishedPage({ row, detail: hd.DETAIL, more: (url) => (url.endsWith(`/runs/${row.id}`) ? hd.ok(hd.DETAIL) : null) });
-      const block = doc.querySelector('#hist-detail .hd-glance .rd-sheet .run-status');
+      const block = doc.querySelector('#hist-detail .hd-header > .run-state-line');
       const host = doc.createElement('div');
       const run = { status: 'done', pr: row.pr, memberPrs: memberPrsOf(row) };   // as app.js histRun builds the row's run
       host.append(...renderRunsList(doc, buildRunsModel({ history: [{ ...row, run, memo: {}, mtime: NOW - 60000 }], now: NOW })));
       const a = host.querySelector(`a.runs-row[data-pipeline-id="${row.id}"]`);
       assert.equal(a.querySelector('.runs-pr-word').textContent, 'Conflicts · 3 PRs');
-      assert.deepEqual([block.dataset.state, block.dataset.line], [a.dataset.state, a.dataset.line], 'page and row: one model');
+      assert.deepEqual([block.dataset.state, block.dataset.text], [a.dataset.state, `Needs you · ${a.dataset.line}`], 'page and row: one model');
       assert.equal(block.dataset.state, 'needs-you');
     } },
-    { name: 'done, the card head offers Create pull request', run: async () => {
-      const { doc, end } = await finishedPage({ row: { ...hd.ROW, status: 'done', pr: null }, detail: hd.DETAIL, ghAvailable: true });
-      const slot = doc.querySelector('#hist-detail .hd-glance .rd-head-acts .rd-pr-slot');
+    { name: 'done, the header group offers Create pull request', run: async () => {
+      const { end } = await finishedPage({ row: { ...hd.ROW, status: 'done', pr: null }, detail: hd.DETAIL, ghAvailable: true });
+      const slot = end.querySelector(':scope > .rd-bar-result > .rd-pr-slot');
       assert.equal(slot.dataset.state, 'create');
       assert.equal(end.querySelectorAll('.rd-actions [data-model-action="ship"]').length, 0, 'no second Ship it');
     } },
@@ -374,7 +385,7 @@ test('slice 2: the run pages\' bars never make Archive or Report (stopped, merge
 // or Ask for changes button in .rd-actions, for every finished state, on both pages, at Simple and Expert.
 const NEEDLE_URL = 'https://github.com/acme/app/pull/866';
 const NEEDLE_OPEN = { state: 'OPEN', url: NEEDLE_URL, number: 866, isDraft: false, mergeable: 'MERGEABLE' };
-// `state`: the painted status block's state on both pages, so each case is proven to be the state it names.
+// `state`: the painted state line's state on both pages, so each case is proven to be the state it names.
 const NEEDLE_CASES = {
   stopped: { status: 'stopped', state: 'stopped' },
   merged: { status: 'done', pr: { ...NEEDLE_OPEN, state: 'MERGED' }, state: 'merged' },
@@ -394,7 +405,7 @@ async function needleLive(name, level) {
   live.doc.documentElement.dataset.level = level;
   live.ctx.dispatch(frameOf(workingFrame, over));
   await live.ctx.settle(4);
-  assert.equal(live.doc.querySelector('#run-detail .rd-sheet .run-status').dataset.state, c.state);
+  assert.equal(live.doc.querySelector('#run-detail .rd-header > .run-state-line').dataset.state, c.state);
   assert.equal(live.doc.querySelector('#run-detail').querySelector(NEEDLE_SEL), null);
 }
 
@@ -404,7 +415,7 @@ async function needleSaved(name, level) {
   const saved = await finishedPage({ row, detail: { ...hd.DETAIL, state: { ...hd.DETAIL.state, status: c.status } }, ghAvailable: true });
   saved.doc.documentElement.dataset.level = level;
   await hd.settle(saved.ctx.window, 2);
-  assert.equal(saved.doc.querySelector('#hist-detail .hd-glance .rd-sheet .run-status').dataset.state, c.state);
+  assert.equal(saved.doc.querySelector('#hist-detail .hd-header > .run-state-line').dataset.state, c.state);
   assert.equal(saved.doc.querySelector('#hist-detail').querySelector(NEEDLE_SEL), null);
 }
 
@@ -494,6 +505,53 @@ test('paintRunStatus lead default unchanged: dot, word and the whole detail show
   assert.equal(host.querySelector('.run-status-detail').textContent, 'Build · cost limit');
 });
 
+test('paintStateLine: with `where`, the step stands where the stage stood', () => {
+  const doc = trackDom(new JSDOM('<!doctype html><body></body>')).window.document;
+  const host = doc.createElement('div');
+  const paint = (m, opts) => {
+    paintStateLine(host, { dot: 'blue', ...m }, { stageBar: stageBarOf(m), ...opts });
+    assert.equal(host.dataset.text, host.title, 'the title is the whole text');
+    assert.equal(host.textContent, host.dataset.text, 'the word and the step say data-text');
+    return host.dataset.text;
+  };
+  paint({ state: 'paused', word: 'Paused', line: 'Build · paused · cost limit', progress: stages('Build') });
+  const nodes = [...host.children];
+  assert.equal(nodes.length, 5, 'dot, word, step, facts, chips (run page restyle 09, C4)');
+  const paused = { state: 'paused', word: 'Paused', line: 'Build · paused · cost limit', progress: stages('Build') };
+  assert.equal(paint(paused), 'Paused · Build', 'today, without where');
+  assert.equal(paint(paused, { where: 'Implementation' }), 'Paused · Implementation');
+  assert.equal(paint(paused, { where: '' }), 'Paused', 'no bubble: the stage goes, nothing stands in for it');
+  assert.equal(host.children[2].hidden, true, 'an empty step hides');
+  const failed = { state: 'failed', word: 'Failed', line: 'Build · failed · Implementation', progress: stages('Build') };
+  assert.equal(paint(failed, { rest: true }), 'Failed · Build · Implementation', 'today, without where');
+  assert.equal(paint(failed, { rest: true, where: 'Implementation' }), 'Failed · Implementation', 'the step is said once');
+  assert.equal(paint(failed, { rest: true, where: '' }), 'Failed · Implementation');
+  const working = { state: 'working', word: 'Working', line: 'Build', barLine: '', progress: stages('Build') };
+  assert.equal(paint(working), 'Working · Build');
+  assert.equal(paint(working, { where: 'Implementation' }), 'Working · Implementation');
+  assert.equal(paint(working, { where: '' }), 'Working');
+  const stopped = { state: 'stopped', word: 'Stopped', line: 'Stopped at Build', progress: stages('Build') };
+  assert.equal(paint(stopped), 'Stopped at Build');
+  assert.equal(paint(stopped, { where: 'Implementation' }), 'Stopped at Implementation');
+  assert.equal(paint(stopped, { where: '' }), 'Stopped');
+  const asking = { state: 'needs-you', word: 'Needs you', line: 'Build · needs you · 2 questions', progress: stages('Build') };
+  assert.equal(paint(asking, { where: 'Implementation' }), 'Needs you · Implementation');
+  // Left as today: nodes mode, a working run's own barLine, a part that only contains the stage, a round line.
+  const nodesMode = { state: 'working', word: 'Working', line: 'Build', barLine: null, progress: { mode: 'nodes', step: 'x', label: 'Build' } };
+  assert.equal(paint(nodesMode, { where: 'Implementation' }), paint(nodesMode));
+  const barLine = { state: 'working', word: 'Working', line: 'Build · Implementation', barLine: 'Implementation', progress: stages('Build') };
+  assert.equal(paint(barLine, { where: 'Review Implementation' }), 'Working · Implementation');
+  const tools = { state: 'paused', word: 'Paused', line: 'Build tools · paused', progress: stages('Build') };
+  assert.equal(paint(tools, { where: 'Implementation', rest: true }), paint(tools, { rest: true }));
+  const round = { state: 'paused', word: 'Paused', line: 'Round 2 · paused', progress: stages('Build') };
+  assert.equal(paint(round, { where: 'Implementation' }), 'Paused');
+  assert.equal(paint(round, { where: 'Implementation', rest: true }), 'Paused · Round 2');
+  // where is not a string, or the progress has no stage label: today's output.
+  assert.equal(paint(paused, { where: null }), 'Paused · Build');
+  assert.equal(paint({ ...paused, progress: { ...stages('Build'), label: '' } }, { where: 'Implementation' }), paint({ ...paused, progress: { ...stages('Build'), label: '' } }));
+  assert.deepEqual([...host.children], nodes, 'the nodes built once');
+});
+
 test('paintStateLine is idempotent: the same nodes after two paints, the text and dot following the model', () => {
   const doc = trackDom(new JSDOM('<!doctype html><body></body>')).window.document;
   const host = doc.createElement('div');
@@ -501,7 +559,7 @@ test('paintStateLine is idempotent: the same nodes after two paints, the text an
   const m = { state: 'working', dot: 'amber', pulse: true, word: 'Working', line: 'Build · Implementation', barLine: 'Implementation', progress: stages('Build') };
   paintStateLine(host, m, { stageBar: true });
   const nodes = [...host.children];
-  assert.equal(nodes.length, 3);
+  assert.equal(nodes.length, 5, 'dot, word, step, facts, chips (run page restyle 09, C4)');
   assert.ok(nodes[0].classList.contains('status-dot') && nodes[0].classList.contains('is-amber'));
   assert.equal(nodes[1].className, 'run-state-word');
   assert.equal(nodes[2].className, 'run-state-step');

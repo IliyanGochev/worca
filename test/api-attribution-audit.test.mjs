@@ -6,12 +6,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -32,7 +31,7 @@ const events = (pid) => getDb().prepare('SELECT text, actor FROM pipeline_events
 const eventWith = (pid, re) => events(pid).find((e) => re.test(e.text));
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-attrib-audit-'));
+  homeDir = tmpDir('worca-cc-attrib-audit-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
@@ -180,8 +179,9 @@ test('Ask frames reach only the thread owner on a shared sign-in; others and the
   await new Promise((r) => mod.server.close(r));
 });
 
-// ── pipeline_events.meta (D7): the audit writers store a record beside the line; without one, the row is as before ──
-const metaRows = (pid) => getDb().prepare('SELECT text, actor, meta FROM pipeline_events WHERE pipeline_id = ? ORDER BY id').all(pid).map((r) => ({ ...r }));
+// ── pipeline_events.meta: since 08-11 the audit writers store no record beside the line (the old Shaper's D7 is gone);
+// since 08-12a a fresh home has no meta column at all, and a meta option is still ignored ──
+const metaRows = (pid) => getDb().prepare('SELECT text, actor FROM pipeline_events WHERE pipeline_id = ? ORDER BY id').all(pid).map((r) => ({ ...r }));
 const RECORD = { v: 1, kind: 'decision', by: 'you', source: 'stop', run: 2, qid: 'gate-1' };
 async function auditRig() {
   const { seedPipeline } = await import('./helpers/db-seed.mjs');
@@ -191,30 +191,15 @@ async function auditRig() {
   return { id, dir, appendAudit, appendAuditById, written };
 }
 
-test('appendAudit and appendAuditById store a meta object as JSON beside the line', async () => {
+test('every row is written without a meta record, one passed or not; a fresh home has no meta column', async () => {
   const { id, dir, appendAudit, appendAuditById, written } = await auditRig();
-  const meta = { ...RECORD, facts: { option: 'another' } };
-  await appendAudit(dir, 'Run 2: another cycle · decided by you', { actor: 'ann', meta });
-  appendAuditById(id, 'Run 2: stopped to ask', { meta });
-  for (const text of ['Run 2: another cycle · decided by you', 'Run 2: stopped to ask']) {
-    assert.deepEqual(JSON.parse(written(text).meta), meta, text);
-  }
-  assert.equal(written('Run 2: another cycle · decided by you').actor, 'ann');
-  assert.equal(written('Run 2: stopped to ask').actor, null);
-});
-
-test('without a meta object the row reads meta NULL, as before the record', async () => {
-  const { id, dir, appendAudit, appendAuditById, written } = await auditRig();
-  await appendAudit(dir, 'Paused by ann.', { actor: 'ann' });
+  await appendAudit(dir, 'Paused by ann.', { actor: 'ann', meta: RECORD });
   appendAuditById(id, 'Paused.');
-  for (const [i, meta] of [null, undefined, 'text', 7, ['a']].entries()) appendAuditById(id, `Line ${i}`, { meta });
-  assert.equal(metaRows(id).filter((r) => r.text.startsWith('Line ')).length, 5, 'every line is written');
-  assert.ok('meta' in written('Paused.'), 'the column exists');
-  for (const r of metaRows(id)) assert.equal(r.meta, null, r.text);
+  for (const [i, meta] of [null, undefined, 'text', 7, ['a'], RECORD].entries()) appendAuditById(id, `Line ${i}`, { meta });
+  assert.equal(metaRows(id).filter((r) => r.text.startsWith('Line ')).length, 6, 'every line is written');
+  assert.equal(written('Paused by ann.').actor, 'ann', 'the actor is still stored');
+  assert.deepEqual(written('Paused.'), { text: 'Paused.', actor: null });
+  const cols = getDb().prepare('PRAGMA table_info(pipeline_events)').all().map((c) => c.name);
+  assert.equal(cols.includes('meta'), false, 'no meta column on a fresh home (08-12a)');
 });
 
-test('a meta over 4096 characters is stored without its facts; the rest is kept', async () => {
-  const { id, appendAuditById, written } = await auditRig();
-  appendAuditById(id, 'Clarify: questions answered.', { meta: { ...RECORD, facts: { answers: 'x'.repeat(10_000) } } });
-  assert.deepEqual(JSON.parse(written('Clarify: questions answered.').meta), RECORD);
-});

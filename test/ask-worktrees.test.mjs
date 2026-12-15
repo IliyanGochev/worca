@@ -5,10 +5,9 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { existsSync, rmSync, mkdtempSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
@@ -23,13 +22,14 @@ import {
   worktreesDir, worktreeDirFor, AskWorktreeError, WT_ID_RE,
 } from '../src/core/ask/worktrees.mjs';
 import { _testing as gitSyncTesting } from '../src/core/git-sync.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
 // #527: the remote fallback reads effectiveSyncSettings → settings.json under HOME, so a
 // developer's own sync.remote must not change these results (nor may a test write it).
 const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-const fakeHome = mkdtempSync(join(tmpdir(), 'worca-cc-awt-home-'));
+const fakeHome = tmpDir('worca-cc-awt-home-');
 before(() => { process.env.HOME = fakeHome; process.env.USERPROFILE = fakeHome; });
 after(() => {
   for (const [k, v] of Object.entries(realHome)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -83,7 +83,7 @@ test('errors: unknown thread, unknown project, bad ref, both-or-neither target, 
   assert.throws(() => worktreeDirFor(t.id, '../etc'), /never minted/);
   // a registered project whose dir is NOT a git repo (pins the .git check — it
   // survived mutation without this assertion):
-  const plain = await mkdtemp(join(tmpdir(), 'worca-cc-awt-plain-'));
+  const plain = tmpDir('worca-cc-awt-plain-');
   created.push(plain);
   const np = (await addProject({ name: 'awt-nogit', path: plain })).find((x) => x.name === 'awt-nogit');
   await assert.rejects(() => openAskWorktree({ threadId: t.id, projectKey: np.key, ref: 'main' }), /has no git repository/);
@@ -111,6 +111,46 @@ test('caps: 6th per-thread and 16th global are refused with actionable errors', 
   for (const tt of others) await removeThreadWorktrees(tt.id);
 });
 
+test('global cap: opening frees the oldest clean checkout of an idle chat; changed or recent ones are kept', async () => {
+  const repo = await freshRepo();
+  const p = (await addProject({ name: 'awt-free', path: repo })).find((x) => x.name === 'awt-free');
+  const open = (tid) => openAskWorktree({ threadId: tid, projectKey: p.key, ref: 'main' });
+  const idleFor = (wt, minutesAgo) => {
+    const ts = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    prepare('UPDATE ask_worktrees SET updated_at = ? WHERE id = ?').run(ts, wt.worktreeId);
+    prepare('UPDATE ask_threads SET updated_at = ? WHERE id = ?').run(ts, wt.threadId);
+  };
+  const threads = [];
+  const wts = [];
+  for (let i = 0; i < ASK_LIMITS.worktreesGlobal; i++) {
+    const tt = createThread(); threads.push(tt);
+    wts.push(await open(tt.id));
+  }
+  const [dirty, oldest, newer] = wts;
+  idleFor(dirty, 300);
+  idleFor(oldest, 200);
+  idleFor(newer, 120);
+  await writeFile(join(dirty.path, 'notes.txt'), 'mine\n');   // an untracked file someone made in the chat's terminal
+
+  const t2 = createThread(); threads.push(t2);
+  const got = await open(t2.id);
+  assert.ok(got && existsSync(got.path), 'the open succeeds at the cap');
+  assert.equal(getAskWorktree(oldest.threadId, oldest.worktreeId), null, 'the oldest clean idle checkout was freed');
+  assert.ok(!existsSync(oldest.path));
+  assert.ok(existsSync(join(dirty.path, 'notes.txt')), 'a checkout with changes is never freed');
+  assert.ok(getAskWorktree(newer.threadId, newer.worktreeId), 'only one is freed per open');
+
+  // The next one frees `newer`; after that only the dirty and the recent ones are left, so the cap refuses.
+  const t3 = createThread(); threads.push(t3);
+  await open(t3.id);
+  assert.equal(getAskWorktree(newer.threadId, newer.worktreeId), null);
+  const t4 = createThread(); threads.push(t4);
+  await assert.rejects(() => open(t4.id), /global worktree cap reached \(15\): every checkout belongs to a chat active in the last hour or has changes/);
+  assert.ok(existsSync(join(dirty.path, 'notes.txt')));
+
+  for (const tt of threads) await removeThreadWorktrees(tt.id);
+});
+
 test('run-id sugar: a single-project run resolves the feature branch; a workspace run needs projectKey and resolves the member branch; a deleted branch errors with the get_run_diff hint', async () => {
   await checkRows([
     { name: 'run-id sugar: single-project run resolves the feature branch; deleted branch errors with the diff hint', run: async () => {
@@ -128,6 +168,11 @@ test('run-id sugar: a single-project run resolves the feature branch; a workspac
       spawnSync('git', ['branch', '-D', 'worca-cc/feat-00000001'], { cwd: repo });
       await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: run.id }), /no longer exists.*get_run_diff/);
       await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: 'ffffffff' }), /run not found/);
+      // 07-3 C14: a branch dropped as unchanged is gone even when a newer run reuses its name.
+      spawnSync('git', ['branch', 'worca-cc/feat-00000001'], { cwd: repo });
+      const dropped = await seedPipeline(repo, { status: 'error', branch: { source: 'main', feature: 'worca-cc/feat-00000001',
+        branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } } });
+      await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: dropped.id }), /has no feature branch/);
     } },
     { name: 'run-id sugar: workspace run needs projectKey and resolves the member branch', run: async () => {
       const repoA = await freshRepo();
@@ -159,6 +204,13 @@ test('run-id sugar: a single-project run resolves the feature branch; a workspac
       spawnSync('git', ['branch', '-D', 'worca-cc/feat-00000001'], { cwd: repoB });
       await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: run.id, projectKey: 'beta-00000002' }),
         /no longer exists.*get_run_diff/);
+      // 07-3 C14: a member branch dropped as unchanged is gone even when a newer run reuses its name in that repo.
+      const dropped = await seedWorkspacePipeline(repoA, 'wks-demo-00000001', { status: 'done', projects: members,
+        projectKeys: members.map((m) => m.projectKey), branches: {
+          'alpha-00000001': { source: 'main', feature: 'worca-cc/feat-00000001', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } },
+          'beta-00000002': { source: 'main', feature: 'worca-cc/feat-00000002' } } }, members);
+      await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: dropped.id, projectKey: 'alpha-00000001' }),
+        /no member alpha-00000001 with a feature branch/);
     } },
   ]);
 });
@@ -260,7 +312,7 @@ test('a thread deleted while `git worktree add` runs: open rolls the checkout ba
 /** A bare origin (main + optional pre-clone branches) and a clone of it; push() adds a branch
  *  to origin AFTER the clone, so only a fetch can see it. The clone has no FETCH_HEAD. */
 async function clonedRepo(preClone = []) {
-  const root = await mkdtemp(join(tmpdir(), 'worca-cc-awt-remote-'));
+  const root = tmpDir('worca-cc-awt-remote-');
   created.push(root);
   const g = (cwd, args) => {
     const r = spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' });

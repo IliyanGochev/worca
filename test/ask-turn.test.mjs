@@ -4,8 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { existsSync, readFileSync, statSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { resolve as pathResolve, join } from 'node:path';
 import { projectKey } from '../src/core/store.mjs';
 import { addProject, displayPath } from '../src/core/projects.mjs';
@@ -20,6 +19,7 @@ import {
 } from '../src/core/ask/store.mjs';
 import { proposalFor } from './helpers/auto-proposal-fixture.mjs';
 import { scopeRefusalText } from '../src/core/ask/scope.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -404,6 +404,30 @@ test('R-A: a valid proposal persists a card mid-turn before ask-done; an invalid
       assert.equal(notice.text, 'Proposal rejected: unknown projectKey "nope"');
     } },
   ]);
+});
+
+test('05-5 (C15): a mcp__worca__propose_run_sequence block stores a sequence card, checked by validateRunSequence, never by validateProposal', async () => {
+  const s = seed();
+  const card = { type: 'run-sequence', title: 'Team accounts', projectKey: 'demo-00000001', members: [] };
+  const seen = { seq: [], run: 0 };
+  const { turn, frames } = makeTurn(s, {}, {
+    validateProposal: async () => { seen.run += 1; return { ok: true, card: { target: 'project' } }; },
+    validateRunSequence: async (input, { cardId }) => { seen.seq.push({ input, cardId }); return { ok: true, card }; },
+    runClaudeImpl: async (opts) => {
+      push(opts.onEvent, { type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_1', content: [{ type: 'tool_use', id: 'toolu_1', name: 'mcp__worca__propose_run_sequence', input: { fromRun: 'a1b2c3d4' } }] } });
+      push(opts.onEvent, { type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '{"ok":true}' }] }, tool_use_result: '{"ok":true}' });
+      await new Promise((r) => setImmediate(r));
+      push(opts.onEvent, RESULT());
+      return { text: '', exitCode: 0 };
+    },
+  });
+  await turn.run();
+  assert.equal(seen.run, 0);
+  assert.equal(seen.seq.length, 1);
+  assert.equal(seen.seq[0].input.fromRun, 'a1b2c3d4');
+  const block = getMessage(s.asst.id).blocks.find((b) => b.kind === 'card');
+  assert.deepEqual(block, { kind: 'card', id: seen.seq[0].cardId, state: 'proposed', card });
+  assert.ok(frames.some((f) => f.type === 'ask-card' && f.block.card.type === 'run-sequence'));
 });
 
 test('card proposals (metrics, workspace, away, web): the parent re-validates the INPUT (pin replayed where it applies) and mints the card; a refusal is a notice; a child error is nothing', async () => {
@@ -1854,7 +1878,7 @@ test('away switches: notices read "Done — <line>." and a refusal names the run
         ['mcp__worca__set_away_now', { mode: 'x' }, 'error: set_away_now: mode must be', true],
       ]);
       assert.equal(seen.length, 3, 'an isError result applies nothing');
-      assert.deepEqual(notices, ['Done — Right now you count as away.', `Done — ${lines.p}`, 'Done — on run Fix login: never.']);
+      assert.deepEqual(notices, ['Done: Right now you count as away.', `Done: ${lines.p}`, 'Done: on run Fix login: never.']);
     } },
     { name: 'away switches: a finished run reaches the parent and the chat says why (Review Focus 4)', run: async () => {
       const seen = [];
@@ -1974,12 +1998,12 @@ test('MCP §10 Ask notices: one muted line per copy the CLI could not start (onc
       const { turn } = makeTurn(s, { mcp: MCP(['jira_shop']) }, { runClaudeImpl: tooLong });
       await turn.run();
       const lines = (id) => getMessage(id).blocks.filter((b) => b.kind === 'notice' && /too long for this model/.test(b.text)).map((b) => b.text);
-      assert.deepEqual(lines(s.asst.id), ['an MCP tool name is too long for this model — Test the servers in Billing (sentry_billing)']);
+      assert.deepEqual(lines(s.asst.id), ['an MCP tool name is too long for this model. Test the servers in Billing (sentry_billing)']);
       const tested = seed();
       const allTested = MCP(['jira_shop']);
       allTested.copies[0].untested = false;
       await makeTurn(tested, { mcp: allTested }, { runClaudeImpl: tooLong }).turn.run();
-      assert.deepEqual(lines(tested.asst.id), ['an MCP tool name is too long for this model — Test the servers in Billing, Shop'], 'none untested ⇒ every copy\'s set');
+      assert.deepEqual(lines(tested.asst.id), ['an MCP tool name is too long for this model. Test the servers in Billing, Shop'], 'none untested ⇒ every copy\'s set');
       const other = seed();
       // another 400 in the same "at most 128" words, about a message instead of a tool name
       const plain = makeTurn(other, { mcp: MCP() }, { runClaudeImpl: async () => { throw Object.assign(new Error('claude exited with code 1: API Error: 400 {"message":"messages.3.content.0.text: String should have at most 128 characters"}'), { errorClass: 'api' }); } }).turn;
@@ -2519,7 +2543,7 @@ test('P3: a noProject proposal in a pinned chat is validated without the pin and
 });
 
 test('P4: the default workspaceMemberKeys reads the real workspace registry (a member proposal lands, a non-member is rejected)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-askturn-wsm-'));
+  const dir = tmpDir('worca-askturn-wsm-');
   const WS = 'wks-real-0000abcd';
   getDb().prepare("INSERT INTO workspaces (id, name, description, created_at, updated_at) VALUES (?, 'Real', '', '2026-10-18T00:00:00Z', '2026-10-18T00:00:00Z')").run(WS);
   getDb().prepare('INSERT INTO workspace_projects (workspace_id, project_key, ordinal) VALUES (?, ?, 0)').run(WS, dir);
@@ -2545,16 +2569,16 @@ const scopeCall = (input, text, isError = false) => async (opts) => {
 };
 
 test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch card, re-checked with the turn scope and thread; a child refusal or a parent refusal adds nothing', async () => {
-  const CARD = { type: 'scope-switch', reason: 'r', summary: 'Havn Android', candidates: [{ projectKey: 'havn-android-0000aaaa', name: 'Havn Android', path: '/p/a', vcs: 'git' }] };
+  const CARD = { type: 'scope-switch', reason: 'r', summary: 'Shop Android', candidates: [{ projectKey: 'shop-android-0000aaaa', name: 'Shop Android', path: '/p/a', vcs: 'git' }] };
   await checkRows([
     { name: 'child ok + parent ok → one proposed card, persisted and framed', run: async () => {
       const s = seed(); let seen = null;
       const { turn, frames } = makeTurn(s, { pinnedScope: null }, {
         validateScopeSwitch: async (input, o) => { seen = { input, o }; return { ok: true, card: CARD }; },
-        runClaudeImpl: scopeCall({ candidates: ['havn-android-0000aaaa'], reason: 'r' }, '{"ok":true}'),
+        runClaudeImpl: scopeCall({ candidates: ['shop-android-0000aaaa'], reason: 'r' }, '{"ok":true}'),
       });
       await turn.run();
-      assert.deepEqual(seen, { input: { candidates: ['havn-android-0000aaaa'], reason: 'r' }, o: { scope: null, threadId: s.thread.id } });
+      assert.deepEqual(seen, { input: { candidates: ['shop-android-0000aaaa'], reason: 'r' }, o: { scope: null, threadId: s.thread.id } });
       const cards = getMessage(s.asst.id).blocks.filter((b) => b.kind === 'card');
       assert.equal(cards.length, 1);
       assert.deepEqual([cards[0].state, cards[0].card], ['proposed', CARD]);
@@ -2576,7 +2600,7 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
       assert.ok(!(getMessage(s.asst.id).blocks || []).some((b) => b.kind === 'card' || b.kind === 'notice'));
     } },
     { name: 'the default parent check (no injected validator) reads the registry and carries the display path (S22/S45)', run: async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'worca-ask-turn-scope-'));
+      const dir = tmpDir('worca-ask-turn-scope-');
       try {
         const p = (await addProject({ name: 'scopeturn', path: dir })).find((x) => x.name === 'scopeturn');
         const s = seed();
@@ -2587,7 +2611,7 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
       } finally { rmSync(dir, { recursive: true, force: true }); }
     } },
     { name: 'the default parent check refuses what the child may not have seen: a turn that started with a scope (D6), and a project this chat already had a card about (U14)', run: async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'worca-ask-turn-scope-'));
+      const dir = tmpDir('worca-ask-turn-scope-');
       try {
         const p = (await addProject({ name: 'scopeturn2', path: dir })).find((x) => x.name === 'scopeturn2');
         const scoped = seed();
@@ -2602,7 +2626,7 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
     } },
     { name: 'two calls in one message about the same project mint ONE card (U14: this turn\'s own cards count too)', run: async () => {
       const s = seed();
-      const input = { candidates: ['havn-android-0000aaaa'], reason: 'r' };
+      const input = { candidates: ['shop-android-0000aaaa'], reason: 'r' };
       const { turn } = makeTurn(s, { pinnedScope: null }, {
         validateScopeSwitch: async () => ({ ok: true, card: CARD }),
         runClaudeImpl: async (opts) => {
@@ -2615,6 +2639,53 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
       });
       await turn.run();
       assert.equal(getMessage(s.asst.id).blocks.filter((b) => b.kind === 'card').length, 1);
+    } },
+  ]);
+});
+
+// Chat widgets (plan 01 C9, Δ9 of 01-3): the turn hands the switch and its origin to the tool server, both ways, and
+// a set_widgets that changed the column reaches the server's sink.
+test('widgets: the switch and the origin reach the MCP config and the relay; a change reaches onWidgetMutation', async () => {
+  const fail = async () => { throw Object.assign(new Error('claude exited with code 1: boom'), { errorClass: 'api' }); };
+  await checkRows([
+    { name: 'the MCP config the turn wrote carries WORCA_ASK_WIDGETS and WORCA_ASK_TURN', run: async () => {
+      let cfg = null;
+      const { turn } = makeTurn(seed(), { widgets: true, turnOrigin: 'person' }, {
+        runClaudeImpl: async (opts) => { cfg = JSON.parse(readFileSync(opts.mcpConfigPath, 'utf8')); return fail(); },
+      });
+      await turn.run();
+      assert.equal(cfg.mcpServers.worca.env.WORCA_ASK_WIDGETS, '1');
+      assert.equal(cfg.mcpServers.worca.env.WORCA_ASK_TURN, 'person');
+      let plain = null;
+      const off = makeTurn(seed(), {}, { runClaudeImpl: async (opts) => { plain = JSON.parse(readFileSync(opts.mcpConfigPath, 'utf8')); return fail(); } }).turn;
+      await off.run();
+      assert.ok(!('WORCA_ASK_WIDGETS' in plain.mcpServers.worca.env) && !('WORCA_ASK_TURN' in plain.mcpServers.worca.env), 'nothing without them');
+    } },
+    { name: 'the relay\'s args carry widgets and turnOrigin', run: async () => {
+      let relayArgs = null;
+      const { turn } = makeTurn(seed(), { widgets: true, turnOrigin: 'person' }, {
+        agentRelay: (a) => { relayArgs = a; return { url: 'http://127.0.0.1:1/api/ask/relay', token: 't', dispose: () => {} }; },
+        runClaudeImpl: fail,
+      });
+      await turn.run();
+      assert.equal(relayArgs.widgets, true);
+      assert.equal(relayArgs.turnOrigin, 'person');
+    } },
+    { name: 'a set_widgets result in the stream reaches the injected onWidgetMutation with its rev', run: async () => {
+      const pokes = [];
+      const { turn, frames } = makeTurn(seed(), { widgets: true, turnOrigin: 'person' }, {
+        onWidgetMutation: (e) => { pokes.push(e); throw new Error('sink'); },
+        runClaudeImpl: async ({ onEvent }) => {
+          toolUse(onEvent, 'm1', 'toolu_1', 'mcp__worca__set_widgets', { widgets: [] });
+          toolResult(onEvent, 'toolu_1', JSON.stringify({ ok: true, changed: true, rev: 3, shown: [], hidden: [] }));
+          say(onEvent, 'm2', 'kept');
+          push(onEvent, RESULT());
+          return { text: '', exitCode: 0 };
+        },
+      });
+      await turn.run();
+      assert.deepEqual(pokes, [{ rev: 3 }]);
+      assert.equal(frames.at(-1).status, 'done', 'a broken sink never breaks the turn');
     } },
   ]);
 });
