@@ -2570,9 +2570,8 @@ function attachAskFollower(orch, { threadId, runId, cardId, quiet = false }) {
           try { stampSentRunId(row.commentIds, linkPatch.pipelineId); } catch { /* best effort */ }
         }
         if (linkPatch.pipelineId && row && row.cardId) { const w = widgetRunKnown(threadId, row.cardId, linkPatch.pipelineId); if (w.changed) broadcast({ type: 'ask-widgets', threadId, rev: w.rev }); }
-        if (patch.cardFailed && cardId) {
-          flipCard(threadId, cardId, { state: 'failed', error: patch.cardFailed });
-        }
+        // A linked card fails with its run, except a Changes card: a request card, not the run's own, it never fails with it (#1949).
+        if (patch.cardFailed && cardId && askFindCard(threadId, cardId)?.block?.card?.type !== 'changes') flipCard(threadId, cardId, { state: 'failed', error: patch.cardFailed });
         broadcast({
           type: 'ask-run-status', threadId, runId,
           pipelineId: (row && row.pipelineId) || patch.pipelineId || null,
@@ -7634,7 +7633,7 @@ async function startAutoRescan(ws, { workflowId = WORKSPACE_SCAN_WORKFLOW_ID, se
   await scanRequest({ body: {} }, res, { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models, workflowId, engine, allowUnguardedEngine: ws.scanModels?.allowUnguardedEngine === true && pickEngine(ws.scanModels) === engine });
   const runId = out.body && out.body.runId;
   const entry = runId ? runs.get(runId) : null;
-  if (!entry) return { skipped: (out.body && out.body.error) || `the re-scan could not start (HTTP ${out.status})` };
+  if (!entry) return { skipped: (out.body && out.body.error) || `the re-scan could not start (HTTP ${out.status})`, ...(out.status === 409 && out.body?.code === 'engine-refused' ? { engineRefused: { overridable: out.body.overridable === true, engines: out.body.engines || [] } } : {}) };
   entry.autoRescan = true;
   return { runId };
 }
