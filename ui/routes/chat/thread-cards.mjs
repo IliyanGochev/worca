@@ -71,7 +71,8 @@ export function askDesignHandoff(threadId) {
 const oldFeatureChanges = (card) => card.featureId != null || !card.landing || (card.landing.kind !== 'round' && card.landing.kind !== 'follow-up');
 
 /** Link a run a Changes card just started to the thread and post its `progress` run line below the card (the feature-run
- *  route's pattern; the card's own `applied` wording stays). Never throws: the run has started, so a failure is logged. */
+ *  route's pattern; the card's own `applied` wording stays).
+ *  The run's one link (#1949) names the run line, not the Changes card. Never throws: the run has started, so a failure is logged. */
 function trackCardRun(threadId, runId, text, changes) {
   try {
     const entry = liveRunEntry(runId);
@@ -777,6 +778,7 @@ async function askCardHandler(req, res) {
               const what = rescan.mode === 'none' ? 'map pruned, not re-scanned'
                 : rescan.runId ? (rescan.mode === 'partial' ? 'partial re-scan (the overview and notes are rewritten)' : 're-scanning the workspace')
                 : rescan.needsModel ? 'no re-scan (the workspace has no scan model yet; pick one with Re-scan on its page)'
+                : rescan.engineRefused?.overridable === true ? `no re-scan (${String(rescan.skipped).replace(/(,? or |; )tick Allow unguarded to run it (without them|with them as a partial guard)/g, '')}); press Re-scan on the workspace page to allow it`
                 : `no re-scan (${rescan.skipped || 'it could not start'})`;
               result = { ...result, rescan: rescan.mode, ...(rescan.runId ? { rescanRunId: rescan.runId } : {}),
                 detail: `${result.detail} · ${what}${rescan.note ? `, ${rescan.note}` : ''}` };
