@@ -2166,7 +2166,7 @@ export class RunHarness extends EventEmitter {
     // so a rejected point or gate leaves the row alone, and before the rehydration awaits anything.
     if (!claimForResume(row.id)) {
       const now = findPipelineRowById(row.id)?.status ?? 'gone';
-      throw new Error(`resume(): pipeline is "${now}", not resumable`);
+      throw Object.assign(new Error(`resume(): pipeline is "${now}", not resumable`), { code: 'RESUME_CLAIM_LOST', rowStatus: now });
     }
     // D7: the point tells us whether run() ever finished its setup. Until the replay
     // below re-runs it, a pause here must re-stamp the flag (_completePaused reads it).
@@ -5990,7 +5990,7 @@ export class RunHarness extends EventEmitter {
     }
     if (this.state.tools?.kind !== 'cli') {
       this.toolInstruction = '';
-      this._log('graph', 'info', 'graphify CLI not on PATH; skipping in-worktree graph build');
+      this._log('graph', 'info', 'graphify not found on PATH; skipping in-worktree graph build');
       return;
     }
     if (existsSync(join(this.workDir, GRAPH_DONE))) {
@@ -6054,7 +6054,7 @@ export class RunHarness extends EventEmitter {
       const workDir = this.workDirs.get(m.projectKey);
       if (!workDir || workDir === resolve(m.projectDir)) continue;
       if (toolsByDir.get(resolve(m.projectDir))?.kind !== 'cli') {
-        this._log('graph', 'info', `graphify CLI not on PATH for ${m.projectKey}; skipping graph build`);
+        this._log('graph', 'info', `graphify not found on PATH for ${m.projectKey}; skipping graph build`);
         continue;
       }
       if (existsSync(join(workDir, GRAPH_DONE))) {

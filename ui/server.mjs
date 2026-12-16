@@ -416,7 +416,7 @@ import {
 import {
   fetchRemote, remoteInfo, syncStatus, fastForward, resolveSourceRef, commitsBetween, isSafeBranchName, isSafeRemoteName, scrubGitText,
   INTERACTIVE_TTL_MS, INTERACTIVE_TIMEOUT_MS, RUN_TIMEOUT_MS, checkBaseMerge, mergeBaseInto, startConflictMerge, branchCheckouts,
-  checkCombine, writeCombinedBranch, fetchPullHead,
+  checkCombine, writeCombinedBranch, fetchPullHead, prBaseRemote,
 } from '../src/core/git-sync.mjs';
 import { SHIP_MODES } from '../src/shared/ship-modes.mjs';
 import { recordRunRelease, draftReleasesOnMerge } from '../src/core/draft-release.mjs';
@@ -430,12 +430,12 @@ import { runSyncOpts, syncPrecheck } from '../src/core/sync-before-run.mjs';   /
 import { hasGh, pushBranch, createPr, createIssue, prMergeable, listRemotes, listRemoteBranches, prBaseBranch, sameRepo, readPrBody, editPrBody, branchPushedTo, branchTips, tipsRelation,
   prProviderFor, prHostsAvailable, anyPrHost, issueClosingLine, promptIssueRefLine, parseGithubIssueUrl, FORK_REFUSALS,
   prWatchSnapshot, prChecks, prWatchJobLog, prWatchReply, prWatchComment, commitSubjects, checkConflictMerge,
-  uncommittedPatch, ghItemSummaries, ghApi, branchExists, commitsAhead } from '../src/core/git-info.mjs';
+  uncommittedPatch, ghItemSummaries, ghApi, branchExists, commitsAhead, refHoldsCommit } from '../src/core/git-info.mjs';
 import { prNumberFromUrl, forgeOfPrUrl, FORGE_LABEL, REST_PR_FORGES } from '../src/core/forge.mjs';
 import { getWatch, setWatch, createPrWatcher, watchActive, FIX_WORKFLOW_ID, stoppedWatchFact } from '../src/core/pr-watch.mjs';
 import { onRunEnded } from '../src/core/pr-status-read.mjs';
 import {
-  createAutomationEngine, listRules as listAutomationRules, getRule as getAutomationRule, createRule as createAutomationRule,
+  createAutomationEngine, graduateAutomations, listRules as listAutomationRules, getRule as getAutomationRule, createRule as createAutomationRule,
   updateRule as updateAutomationRule, deleteRule as deleteAutomationRule, validateRule as validateAutomationRule, listEvents as listAutomationEvents,
   autoHandleState, setAutoHandle, AUTO_HANDLE, verifyGithubSignature, recordDelivery, normalizeFilter as normalizeAutomationFilter,
   normalizeLimits as normalizeAutomationLimits, forgeOfRepo, DEFAULT_LIMITS as AUTOMATION_DEFAULT_LIMITS, TRIAGE_SYSTEM, triagePrompt, parseTriage, mockTriage,
@@ -1860,15 +1860,16 @@ app.post('/api/ingress/teams/:plugin/:channelId/:token',
 
 // ---------------------------------------------------------------------------
 // GitHub webhook ingress (#711, docs/git-automations.md): the second exemption from the loopback guard, mounted
-// here for the same reason as Teams'. It answers 404 to everything unless the gitAutomations flag is on, a secret is
+// here for the same reason as Teams'. It answers 404 to everything unless a secret is
 // set (WORCA_GH_WEBHOOK_SECRET) and the body's HMAC-SHA256 matches X-Hub-Signature-256 — so a probe cannot tell it
 // exists. Bodies are never logged. A repeated X-GitHub-Delivery is acknowledged and dropped. The event is handled
 // after the answer: GitHub waits 10 s at most.
 // ---------------------------------------------------------------------------
+let automationsHeld = false;   // true after a failed graduateAutomations step: runner stopped, webhooks shut (this process)
 const githubIngressBucket = new TokenBucket(120);
 app.post('/api/ingress/github', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
   const notFound = () => res.status(404).json({ error: 'not found' });
-  if (!flagEnabled('gitAutomations')) return notFound();
+  if (automationsHeld) return notFound();
   const secret = String(process.env.WORCA_GH_WEBHOOK_SECRET || '').trim();
   if (!secret) return notFound();
   if (!githubIngressBucket.tryConsume()) return res.status(429).json({ error: 'rate limited' });
@@ -1893,7 +1894,7 @@ app.post('/api/ingress/github', express.raw({ type: '*/*', limit: '1mb' }), (req
 // constant time; anything else is 404. A repeated notification (its `id`) is acknowledged and dropped.
 app.post('/api/ingress/azure', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
   const notFound = () => res.status(404).json({ error: 'not found' });
-  if (!flagEnabled('gitAutomations')) return notFound();
+  if (automationsHeld) return notFound();
   const secret = String(process.env.WORCA_ADO_WEBHOOK_SECRET || '').trim();
   if (!secret) return notFound();
   if (!githubIngressBucket.tryConsume()) return res.status(429).json({ error: 'rate limited' });
@@ -2566,8 +2567,8 @@ function attachAskFollower(orch, { threadId, runId, cardId, quiet = false }) {
           try { stampSentRunId(row.commentIds, linkPatch.pipelineId); } catch { /* best effort */ }
         }
         if (linkPatch.pipelineId && row && row.cardId) { const w = widgetRunKnown(threadId, row.cardId, linkPatch.pipelineId); if (w.changed) broadcast({ type: 'ask-widgets', threadId, rev: w.rev }); }
-        // Only a card that is still this run's fails with it: never a series card (#1567), one handed back, or one another
-        // run started since. Decided from the card NOW, not at launch: resumeRun re-attaches with the link row alone.
+        // Only a card that is still this run's fails with it: never a series card (#1567), a Changes card (`applied`, #1949),
+        // one handed back, or one another run started since. Decided from the card NOW, not at launch: resumeRun re-attaches with the link row alone.
         if (patch.cardFailed && cardId && cardFailsWithRun(askFindCard(threadId, cardId)?.block, runId)) {
           flipCard(threadId, cardId, { state: 'failed', error: patch.cardFailed });
         }
@@ -4221,7 +4222,7 @@ const ranMergeBack = (st) => !!st && [st.branch, ...Object.values(st.branches ||
 function afterRunSettled(orch) {
   let card;
   // Git event automations (#711): a finished event run writes back now, not at the next tick.
-  if (automationsOn()) kickAutomations();
+  kickAutomations();
   try {
     const st = orch.getState?.();
     // PR when the run finishes; never throws.
@@ -4868,13 +4869,17 @@ const chatNotifier = createNotifier({
  * here — `resolvePending` below must not run, or the question would be cleared in
  * every tab while the run is still waiting on it. Callers (`POST /api/answer` →
  * 422, and P4's CLI + chat) branch on `err.code === 'INVALID_ANSWER'`.
+ *
+ * Returns whether the answer was taken. The harness returns false for a stale id or an answer
+ * its validator refuses; then `resolvePending` does NOT run and the question stays in every tab.
  */
 /** `by` = who answered (identity.mjs actorOf / chatActor); the harness stores and audits it. */
 function answerRun(runId, id, payload, by = 'local') {
   const entry = runs.get(runId);
   if (!entry) throw new Error('unknown runId');
-  entry.orch.answer(id, payload, by || 'local');
+  if (!entry.orch.answer(id, payload, by || 'local')) return false;
   resolvePending(entry, { id, reason: 'answered', by: by || 'local', payload });
+  return true;
 }
 /** `by` = who asked (identity.mjs actorOf / chatActor); recorded on the entry and the run state.
  *  A PAUSED entry has no run loop to abort — orch.stop() would flip its status in memory only
@@ -5272,14 +5277,10 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   if (budget.blocked) {
     throw new ResumeError(403, { error: 'total cost limit reached', budget });
   }
-  // Override persists only once the (never-bypassable) total gate passes —
-  // a total-refused request must not leave cost_cap_override armed. When a base check can
-  // still be cancelled (baseCheck without baseAck), the write waits until it has passed.
+  // The override (F7) is written once, right before the run is registered (below), after every
+  // refusal: a refused resume must not leave cost_cap_override armed. deferOverride (a base
+  // check that can still be cancelled) only decides whether that check runs.
   const deferOverride = baseCheck === true && baseAck !== true;
-  if (ignoreCostCap === true && !deferOverride) {
-    setCostCapOverride(pipelineId);            // persistent per-pipeline override (F7)
-    appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
-  }
   const pipeCap = budget.pipelineLimitUsd;
   const spentSoFar = Number(saved.row.total_cost_usd || 0);
   if (pipeCap != null && spentSoFar >= pipeCap && ignoreCostCap !== true && !readCostCapOverride(pipelineId)) {
@@ -5323,11 +5324,6 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
     }
     // The check can wait on a fetch (up to 8 s): a second Resume may have gone live meanwhile.
     assertNotLive();
-  }
-  // Deferred override write: only reached once the base check passed.
-  if (ignoreCostCap === true && deferOverride) {
-    setCostCapOverride(pipelineId);
-    appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
   }
 
   // Team policy gates (design §7): the total cap once per window per home, the pipeline cap once
@@ -5379,6 +5375,10 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   const execRefusal = orch.execEnvStartRefusal();
   if (execRefusal) throw new ResumeError(409, { error: execRefusal, code: 'exec-env-refused' });
 
+  // A concurrent resume may have registered while the gates above awaited: refuse again, with
+  // nothing awaited between this check and runs.set below.
+  assertNotLive();
+
   // A scheduled resume for this run is moot the moment any resume is committed.
   cancelScheduledResumes(pipelineId, { by, reason: `the run was resumed${byActor(by || 'local')}` });
   if (modelOpts.model) appendAuditById(pipelineId, `Resumed with model ${modelOpts.model} for every remaining step${byActor(by || 'local')}.`, { actor: by });
@@ -5389,6 +5389,13 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   const fresh = readPipelineForResume(pipelineId);
   if (!fresh || (fresh.row.status !== 'paused' && fresh.row.status !== 'interrupted')) {
     throw new ResumeError(409, { error: `pipeline is "${fresh ? fresh.row.status : 'gone'}", not resumable` });
+  }
+  // The last step before the run is registered, after every check made here. orch.resume() can
+  // still refuse after it (engine rehydrate and gate, and its claim on the row, which a
+  // concurrent resume can win).
+  if (ignoreCostCap === true) {
+    setCostCapOverride(pipelineId);            // persistent per-pipeline override (F7)
+    appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
   }
   const entry = {
     id: runId,
@@ -5453,16 +5460,29 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
 
   // Fire-and-forget; all progress is surfaced through events (same idiom as /api/run). Kept on
   // the entry: a Stop of the run once it paused again waits for its pause to finish unwinding.
+  let claimLost = false;
   entry.launch = Promise.resolve()
     .then(() => orch.resume())
     .catch((err) => {
+      if (err?.code === 'RESUME_CLAIM_LOST') {
+        // Another resume or a stop took the row first: this entry never ran. Drop it quietly (by its
+        // own runId, never by pipelineId: the winner shares that), with no error frame.
+        claimLost = true;
+        if (runs.get(runId) === entry) runs.delete(runId);
+        syncKeepAwake();
+        return;
+      }
       const event = { runId, type: 'error', message: err && err.message ? err.message : String(err) };
       entry.status = 'error';
       entry.events.push(event);
       broadcast(event);
       syncKeepAwake();
     })
-    .finally(() => { entry.settled = true; broadcast({ type: 'pipelines-changed', action: 'updated', settledRunId: entry.id }); afterRunSettled(orch); });   // #620, as /api/run's
+    .finally(() => {
+      entry.settled = true;
+      if (claimLost) { broadcast({ type: 'pipelines-changed', action: 'updated', withdrawnRunIds: [runId] }); return; }
+      broadcast({ type: 'pipelines-changed', action: 'updated', settledRunId: entry.id }); afterRunSettled(orch);   // #620, as /api/run's
+    });
 
   return { ok: true, runId, pipelineId };
 }
@@ -6114,12 +6134,14 @@ function terminalResolveOnBranch({ projectDir, branch }) {
 /** Merge-first with no agent (#620's Update branch merge): only a clean merge onto the exact preflight head. */
 async function prWatchMergeBase({ projectDir, branch, base, remote, headSha }) {
   const c = await checkBaseMerge(projectDir, { base, feature: branch, remote, maxAgeMs: INTERACTIVE_TTL_MS });
-  if (c.status !== 'clean' || c.headSha !== headSha) return { ok: true, merged: false, status: c.status };
+  // checkBaseMerge falls back to the LOCAL base when <remote>/<base> is gone: never merged for a PR.
+  if (c.status !== 'clean' || c.headSha !== headSha || c.remote !== remote) return { ok: true, merged: false, status: c.status };
   const r = await mergeBaseInto(projectDir, { feature: branch, baseSha: c.baseSha, headSha, baseRef: c.baseRef, tree: c.tree, remote: c.remote });
   return r.ok ? { ok: true, merged: true, to: r.to, baseSha: c.baseSha } : { ok: false, kind: r.kind, error: r.error };
 }
 /** The watched PR's origin run: its member project and branch, plus what its fix runs keep (guardrails, the
- *  engine it ran on, a mock run's flag, which only its resume point persists), or null when gone. */
+ *  engine it ran on, a mock run's flag, which only its resume point persists), or null when gone. `baseRemote` is the
+ *  project's sync remote, used when no git remote matches the PR's repository. */
 function prWatchOrigin(w) {
   const row = findPipelineRowById(w.pipelineId);
   if (!row || row.archived_at) return null;
@@ -6162,6 +6184,8 @@ const prWatcherDeps = {
     subjects: ({ projectDir, from, to }) => commitSubjects(projectDir, from, to),
     checkMerge: ({ projectDir, ...range }) => checkConflictMerge(projectDir, range),
     mergeBase: prWatchMergeBase,
+    baseRemote: ({ projectDir, prUrl, prefer }) => prBaseRemote(projectDir, prUrl, { prefer }),
+    baseContains: ({ projectDir, remote, base, sha }) => refHoldsCommit(projectDir, { ref: `refs/remotes/${remote}/${base}`, sha }),
   },
   // A person resolving in a terminal holds the branch like a live run: the watcher waits for them.
   liveOnBranch: (where) => liveRunOnBranch(where) || terminalResolveOnBranch(where),
@@ -6199,13 +6223,12 @@ onPrRecorded((pipelineId, memberKey) => broadcast({ type: 'run-pr-changed', pipe
 const kickPrWatch = () => { void prWatcher.runner.kick(); };
 
 // ---------------------------------------------------------------------------
-// Git event automations and Auto-handle (#711, docs/git-automations.md; flag gitAutomations). A rule starts a run
+// Git event automations and Auto-handle (#711, docs/git-automations.md). A rule starts a run
 // when an issue or PR is opened in its project. src/core/automations.mjs owns the decisions; everything below is IO:
 // GitHub through `gh api` with worca's own credential (agents never get one), runs through invokeStartRun, the
 // Activity feed and chat through addNotification. Delivery: the poll below, plus the signed webhook route above the
 // loopback guard when WORCA_GH_WEBHOOK_SECRET is set.
 // ---------------------------------------------------------------------------
-const automationsOn = () => flagEnabled('gitAutomations');
 const webhookSecret = () => String(process.env.WORCA_GH_WEBHOOK_SECRET || '').trim();
 const adoWebhookSecret = () => String(process.env.WORCA_ADO_WEBHOOK_SECRET || '').trim();
 // Worca's own identities on a GitHub repository (src/core/automation-identity.mjs): each role's token login, or the App's
@@ -6423,7 +6446,6 @@ const automations = createAutomationEngine({
   runUrl: () => null,
   notify: automationNotify,
   onChange: () => broadcast({ type: 'automations-changed' }),
-  enabled: automationsOn,
   // Runs are followed every minute (the cost cap); with webhooks the hosts are polled only as a 5-minute catch-up.
   intervalMs: 60_000,
   pollEveryMs: () => (webhookSecret() || adoWebhookSecret() ? 300_000 : 60_000),
@@ -6433,9 +6455,7 @@ const kickAutomations = () => { void automations.runner.kick(); };
 // PR when a run finishes (src/core/pr-auto-finish.mjs): the server's PR paths and notices, plugged in once.
 setPrAutoFinisher(createPrAutoFinisher({ openRunPrs: automationDraftPr, openMemberPr, openSequencePr, noteSequenceStates: noteSequenceStatesNow, changed: emitChanged,
   pushRemoteUrls: async (dirs) => (await Promise.all(dirs.map((dir) => pickPrRemotes({}, dir).catch(() => ({}))))).map((p) => p.pushR?.pushUrl || p.pushR?.fetchUrl).filter(Boolean) }));
-for (const mod of ROUTE_SEGMENTS[0]) mod.register(app);   // feature routes (#919), segment 0 of 5: before app.use('/api/automations', requireFlag('gitAutomations')); …
-
-app.use('/api/automations', requireFlag('gitAutomations'));
+for (const mod of ROUTE_SEGMENTS[0]) mod.register(app);   // feature routes (#919), segment 0 of 5: before the Git event automations routes …
 
 // ---------------------------------------------------------------------------
 // Terminal (issue #573): worca-owned shells in the right-side pane. Sessions live in a TerminalManager;
@@ -7623,7 +7643,7 @@ async function startAutoRescan(ws, { workflowId = WORKSPACE_SCAN_WORKFLOW_ID, se
   await scanRequest({ body: {} }, res, { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models, workflowId, engine, allowUnguardedEngine: ws.scanModels?.allowUnguardedEngine === true && pickEngine(ws.scanModels) === engine });
   const runId = out.body && out.body.runId;
   const entry = runId ? runs.get(runId) : null;
-  if (!entry) return { skipped: (out.body && out.body.error) || `the re-scan could not start (HTTP ${out.status})` };
+  if (!entry) return { skipped: (out.body && out.body.error) || `the re-scan could not start (HTTP ${out.status})`, ...(out.status === 409 && out.body?.code === 'engine-refused' ? { engineRefused: { overridable: out.body.overridable === true, engines: out.body.engines || [] } } : {}) };
   entry.autoRescan = true;
   return { runId };
 }
@@ -10470,6 +10490,8 @@ if (isMain) {
   tightenSettingsFileMode(); await migrateCorporateProxyFlag();   // settings.json 0600 first, never fatal
   await migrateKeepAwakeFlag();   // the graduated flag becomes the keepAwake setting
   await migrateSecretVaultFlag();   // the graduated flag becomes secretVault.enabled, before the secret migration reads it
+  try { graduateAutomations({ settings: readSettings() }); }   // the graduated gitAutomations flag: an install that had it off keeps its rules, turned off
+  catch (err) { automationsHeld = true; console.warn(`[worca-ui] automations upgrade: ${err?.message || err}`); }
   // The vault's start under one deadline (never rejects): the key's prime, since the proxy login, channels, the notifier, plugin models and the
   // proxy host read vaulted secrets once at start, then the one-time move of file-stored secrets (local install). Settings shows a failed OS-store check.
   noteStoreCheck(await startSecretVault({ reason: 'start', deployment: DEPLOYMENT }));
@@ -10656,8 +10678,8 @@ if (isMain) {
     // Watch PR (#619): its stop is awaited by shutdown's settleShutdownSteps.
     try { prWatcher.runner.start(); }
     catch (err) { console.warn(`[worca-ui] PR watch: ${err?.message || err}`); }
-    // Git event automations (#711): ticks only while the gitAutomations flag is on; a project with no rule polls nothing.
-    try { automations.runner.start(); }
+    // Git event automations (#711): a project with no enabled rule polls nothing; held after a failed upgrade step.
+    try { if (!automationsHeld) automations.runner.start(); }
     catch (err) { console.warn(`[worca-ui] automations: ${err?.message || err}`); }
     // Model bridge (model-bridge-design.md §4.1): up before the first bridged
     // spawn so resolveModelEnv's synchronous start is the exception, not the rule.
