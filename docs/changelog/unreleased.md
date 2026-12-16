@@ -249,6 +249,20 @@ Pull requests (add each number when it opens):
 
 The engine is stored in the scan pick, so automatic re-scans reuse it. A non-Claude engine falls back to its own Workspace scan setting, then the Everyday tasks role, then Worca's default, and asks when none exists.
 
+## A longer time limit for a slow task source
+
+**A task source can ask for up to 2 minutes per operation.**
+
+A source whose sign-in renewal takes longer than 30 s, such as a headless SSO browser run, can set `timeoutMs` in its `worca-cc-plugin.json`. The New run source panel waits that long, and Requirements import and export and the Ticket updates project list use it when it is longer than their 60 s. Chat's task lookups keep 20 s, and a hosted Worca behind Cloudflare still ends a request at 100 s.
+
+Chips: timeoutMs · 5 to 120 s · no plugin API change
+
+Read it: [Plugins](../plugins.md#tasks-from-your-tracker)
+
+Pull requests (add each number when it opens):
+
+- Plugins: a task source can ask for a longer op time limit
+
 ## Sign in saves your GHE.com host first
 
 **Sign in on the GitHub Copilot row now saves an Account and GHE.com host you have not saved yet, so a GHE.com tenant signs in on `<tenant>.ghe.com`, not github.com.**

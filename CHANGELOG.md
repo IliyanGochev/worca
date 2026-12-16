@@ -33,6 +33,14 @@
 - **Chat decides** lets the chat pick a branch from the conversation, and falls back to Auto (HEAD).
 - A stored **Ask me on the card** now reads as **Chat asks me**; **Current (checked out)** and **Only when the chat names one** keep their behaviour under the new names. A Start from a chat app of a card with no branch now asks the question in the conversation.
 
+### A task source can ask for a longer op time limit
+
+- **New optional manifest key `taskSources[].timeoutMs`**, an integer from 5000 to 120000 (milliseconds): the time one operation of that source may run before its process is stopped, instead of 30 s. For a source whose sign-in renewal takes longer, such as a headless-browser SSO run.
+- Requirements import and export and the Ticket updates project list use their 60 s or the source's value, whichever is longer. Chat's task lookups (20 s), the Requirements capability probe (10 s) and attachment downloads (2 min) keep their own limits.
+- A value out of range, or not an integer, is a warning and the default applies; `worca plugin validate --strict` makes it an error.
+- No plugin API change: an older Worca ignores the key with an unknown-field warning.
+- A hosted Worca behind Cloudflare still ends a request at 100 s (`HTTP 524`). See [Plugins](docs/plugins.md#tasks-from-your-tracker).
+
 ### Worca moved to worca-org
 
 - Worca moved to [github.com/worca-org/worca](https://github.com/worca-org/worca). Old links, clones and forks keep working.

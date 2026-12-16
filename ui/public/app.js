@@ -19031,7 +19031,7 @@ async function deletePluginProfile(name, sourceId, profile, showErr) {
 
 // Connect: save the form, then poll validateConfig until it settles. Polling
 // is what lets an interactive sign-in (a browser the connector launched, which
-// outlives the 30s op budget) finish without the user clicking again — the
+// outlives the op time limit) finish without the user clicking again — the
 // connector answers { pending: true } for as long as it is still waiting.
 const CONNECT_POLL_MS = 5000;
 const CONNECT_MAX_MS = 5 * 60 * 1000;
