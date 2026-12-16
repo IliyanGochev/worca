@@ -571,7 +571,10 @@ test('a started Changes card links its run to the chat, for both landing kinds (
       assert.equal(block.state, 'applied');
       const link = store.listRunLinks(s.threadId).find((l) => l.runId === block.card.result.runId);
       assert.ok(link, `${landing.kind}: the new run is in the thread's links`);
-      assert.equal(link.cardId, s.cardId);
+      // The link names the run line posted below the card (#1838), and the line names the Changes card that started it.
+      const line = store.findCard(s.threadId, link.cardId)?.block;
+      assert.equal(line?.card?.type, 'progress', `${landing.kind}: the link's card is the run line`);
+      assert.deepEqual(line.card.changes, { cardId: s.cardId, kind: landing.kind });
       assert.equal(link.origin, 'card');
       // Followed like a proposal card's run: the follower fills the pipeline id, which the Changes check needs.
       assert.ok(mod.askFollowers.get(s.threadId)?.size, `${landing.kind}: a follower is attached`);
@@ -589,6 +592,7 @@ test('a started Changes card links its run to the chat, for both landing kinds (
       for (let i = 0; i < 200 && !failedWake(); i++) await new Promise((res) => setTimeout(res, 25));
       assert.ok(failedWake(), `${landing.kind}: the failure wakes the chat, through the seam`);
       assert.equal(store.findCard(s.threadId, s.cardId).block.state, 'applied', `${landing.kind}: the card stays applied when the run fails`);
+      assert.equal(store.findCard(s.threadId, link.cardId).block.state, 'failed', `${landing.kind}: the run line fails with its run`);
     }
   } finally {
     // The runs are real mock runs: stopped and settled here, while WORCA_MOCK is still set, so none is left doing git work
