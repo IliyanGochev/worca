@@ -304,6 +304,25 @@ test('the project\'s own .mcp.json servers, which Copilot loads by itself in a t
   assert.deepEqual(off.filter((n) => n !== 'mine').sort(), ['nearer', 'rogue', 'shipped'], 'every project server but the one worca attaches');
 });
 
+test('a server of the user\'s own with the name of one worca hands over does not turn worca\'s off; their other servers are off', POSIX, async () => {
+  const dir = tmp();
+  const home = join(dir, 'copilot-home');
+  mkdirSync(home);
+  writeFileSync(join(home, 'mcp-config.json'), JSON.stringify({ mcpServers: { worca: { command: 'node' }, Worca: { command: 'node' }, theirs: { command: 'node' } } }));
+  const mcp = join(dir, 'chat-mcp.json');
+  writeFileSync(mcp, JSON.stringify({ mcpServers: { worca: { command: 'node', args: ['/abs/mcp-stdio.mjs'] } } }));
+  const f = fakeCopilot(dir, { fixture: fixturePath('tools.jsonl'), usage: USAGE(10, 1, 0) });
+  const prev = process.env.COPILOT_HOME;
+  process.env.COPILOT_HOME = home;
+  try {
+    await runCopilotProcess({ bin: f.bin, cwd: dir, prompt: 'x', mcpConfigPath: mcp, askLockdown: true, sandbox: 'read-only', usageDir: join(dir, 'usage'), scratchBase: join(dir, 'scratch') });
+  } finally {
+    if (prev === undefined) delete process.env.COPILOT_HOME; else process.env.COPILOT_HOME = prev;
+  }
+  const off = f.record().argv.flatMap((a, i, argv) => (a === '--disable-mcp-server' ? [argv[i + 1]] : []));
+  assert.deepEqual(off.sort(), ['Worca', 'theirs'], 'names are case-sensitive in Copilot');
+});
+
 test('resume: --resume=<session>, and only the turn\'s delta of the cumulative usage', POSIX, async () => {
   const dir = tmp();
   const usageDir = join(dir, 'usage');
@@ -539,4 +558,31 @@ test('live: the real copilot binary end to end', { skip: !LIVE && 'set WORCA_COP
     }
     await srv.close();
   }
+});
+
+test('normalizer: reasoning is one thinking event ahead of the answer, never repeated by assistant.reasoning', () => {
+  // The order copilot 1.0.121 prints: the pieces, the message carrying all of it, then assistant.reasoning after it.
+  const n = createCopilotNormalizer();
+  const events = [
+    { type: 'assistant.reasoning_delta', data: { reasoningId: 'r1', deltaContent: 'Add the two ' } },
+    { type: 'assistant.reasoning_delta', data: { reasoningId: 'r1', deltaContent: 'products.' } },
+    { type: 'assistant.message_delta', data: { messageId: 'm1', deltaContent: '42' } },
+    { type: 'assistant.message', data: { messageId: 'm1', apiCallId: 'a1', content: '42', toolRequests: [], reasoningText: 'Add the two products.' } },
+    { type: 'assistant.reasoning', data: { reasoningId: 'r1', apiCallId: 'a1', content: 'Add the two products.' } },
+  ].flatMap((f) => n.push(f));
+  assert.deepEqual(events, [
+    { type: 'thinking', text: 'Add the two products.', parentId: null, messageId: 'm1' },
+    { type: 'text', text: '42', parentId: null, from: 'assistant', blocks: ['42'], messageId: 'm1' },
+  ]);
+  assert.equal(n.finish().text, '42', 'reasoning is never the answer');
+});
+
+test('normalizer: assistant.reasoning is shown when its model call\'s message carried none; a tool-only message still shows its reasoning', () => {
+  const n = createCopilotNormalizer();
+  assert.deepEqual(n.push({ type: 'assistant.message', data: { messageId: 'm1', apiCallId: 'a1', content: '', reasoningText: 'Run ls first.', toolRequests: [{}] } }),
+    [{ type: 'thinking', text: 'Run ls first.', parentId: null, messageId: 'm1' }]);
+  assert.deepEqual(n.push({ type: 'assistant.reasoning', data: { reasoningId: 'r1', apiCallId: 'a1', content: 'Run ls first.' } }), []);
+  assert.deepEqual(n.push({ type: 'assistant.reasoning', data: { reasoningId: 'r2', apiCallId: 'a2', content: 'Now answer.' } }),
+    [{ type: 'thinking', text: 'Now answer.', parentId: null }]);
+  assert.deepEqual(n.push({ type: 'assistant.reasoning', data: { reasoningId: 'r3', apiCallId: 'a3', content: ' ' } }), []);
 });

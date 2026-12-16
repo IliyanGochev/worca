@@ -36,6 +36,10 @@
 //   `--disable-builtin-mcps` drops the built-in GitHub MCP server (it would act with the
 //   signed-in GitHub identity, which worca otherwise keeps from its agents).
 // - A failed session ends with `session.error` {errorType, message, statusCode} and exit 1.
+// - Reasoning (checked on 1.0.121 with claude-haiku-5.5): `assistant.reasoning_delta`
+//   pieces, then `assistant.message` carrying the whole of it as `reasoningText` (beside its `content`), then one
+//   `assistant.reasoning` {reasoningId, content, apiCallId} AFTER that message. worca takes it from the message, so the
+//   Thinking row comes before the answer, and takes `assistant.reasoning` only for a model call whose message had none.
 // - Ask Worca (checked on 1.0.100 in BYOK mode against a stand-in endpoint that logs the request's tool list): with
 //   `--available-tools=<server>` the model is offered that server's tools and nothing else (no shell, no file tools,
 //   no task); a local MCP server inherits copilot's whole process env, so the env copilot gets is the env the server
@@ -421,6 +425,7 @@ export function createCopilotNormalizer({ model = null, sessionId: qualifiedId =
   let sessionId = null;
   let exitCode = null;
   const mcpFailed = new Map();     // server name -> copilot's reason, from session.mcp_servers_loaded
+  const reasoned = new Set();      // model calls (apiCallId, else the text) whose reasoning was already shown
 
   const parentOf = (evt) => {
     const d = evt.data || {};
@@ -445,10 +450,22 @@ export function createCopilotNormalizer({ model = null, sessionId: qualifiedId =
         return [{ type: 'session', sessionId: qualifiedId, model: text(d.model) || model || null, init: true }];
       case 'assistant.message': {
         const t = text(d.content);
-        if (!t) return [];
         const parentId = parentOf(evt);
+        const messageId = typeof d.messageId === 'string' ? { messageId: d.messageId } : {};
+        const out = [];
+        const r = text(d.reasoningText);
+        if (r.trim()) { reasoned.add(text(d.apiCallId) || r); out.push({ type: 'thinking', text: r, parentId, ...messageId }); }
+        if (!t) return out;
         if (parentId === null) texts.push(t);
-        return [{ type: 'text', text: t, parentId, from: 'assistant', blocks: [t], ...(typeof d.messageId === 'string' ? { messageId: d.messageId } : {}) }];
+        out.push({ type: 'text', text: t, parentId, from: 'assistant', blocks: [t], ...messageId });
+        return out;
+      }
+      case 'assistant.reasoning': {
+        const r = text(d.content);
+        const key = text(d.apiCallId) || r;
+        if (!r.trim() || reasoned.has(key)) return [];
+        reasoned.add(key);
+        return [{ type: 'thinking', text: r, parentId: parentOf(evt) }];
       }
       case 'tool.execution_start': {
         if (typeof d.toolCallId !== 'string') return [];
@@ -730,8 +747,9 @@ export async function runCopilotProcess({
     sessionId: session, resume, model, effort, agent: COPILOT_NODE_AGENT,
     addDirs: [scratch, ...includeDirs],
     // Off: the user's own Copilot servers, and the project's `.mcp.json` servers Copilot would load itself in a trusted
-    // folder, but never a server worca hands it (an approved one of the same name stays on).
-    mcpConfigFile, disableMcp: [...new Set([...(remote ? [] : userCopilotMcpNames(env)), ...projectCopilotMcpNames(cwd).filter((n) => !Object.hasOwn(mcpServers || {}, n))])],
+    // folder, but never a name worca hands it: the flag would turn worca's server off too, and of two servers with one
+    // name Copilot starts only the --additional-mcp-config one.
+    mcpConfigFile, disableMcp: [...new Set([...(remote ? [] : userCopilotMcpNames(env)), ...projectCopilotMcpNames(cwd)])].filter((n) => !Object.hasOwn(mcpServers || {}, n)),
     // Read-only: no built-in tool at all (the shell and file tools would read the whole checkout's secrets);
     // only the MCP servers it was handed (worca's own read_file/grep/glob behind the secret-path denies).
     availableTools: readOnly ? Object.keys(mcpServers || {}) : undefined,

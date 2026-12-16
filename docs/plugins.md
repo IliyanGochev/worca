@@ -15,7 +15,8 @@ A plugin is a git repo or a folder with a `worca-cc-plugin.json`. It can contrib
 - MCP servers for the [registry](mcp-servers.md)
 
 Install plugins from the **Marketplace** page's Browse tab (Advanced), or with `worca plugin install`. **Add
-marketplace** takes a GitHub URL, `owner/repo` or a local path.
+marketplace** takes a GitHub URL, `owner/repo` or a local path. A marketplace is only a git repo laid out the right
+way: see [Plugin marketplaces](marketplaces.md) to publish your own.
 
 On a machine without git, marketplaces and installs still work for GitHub repositories over HTTPS, and a local
 plugin folder is linked. Other sources say `Needs git`.
@@ -38,7 +39,8 @@ exactly the commit you reviewed.
 `worca plugin update --diff` adds the full diff. `worca plugin purge <name>` deletes the settings and secrets a
 removed plugin left behind.
 
-To package your own, use **Export…** on a saved workflow or More › **Share as plugin** on the Models page. See the
+To package your own, use **Export…** on a saved workflow or More › **Share as plugin** on the Models page, then
+publish it as described in [Plugin marketplaces](marketplaces.md). See the
 [authoring guide](../.claude/skills/creating-worca-cc-plugins/SKILL.md).
 
 ## The built-in marketplace
@@ -59,9 +61,16 @@ files count.
 An installed task source adds its button to New run › **Task source** (Advanced). Search issues or work items,
 or paste a GitHub issue URL or `owner/repo#123`, and the ticket becomes the run's task. Each source can close its
 issue or work item when the run succeeds. Ask Worca can also find a ticket and propose a run for it.
+A source that shares attachments (Jira does) copies the ticket's files into the run: up to 20, 25 MB each, 100 MB in
+all. Any it could not copy are named in the run log and at the end of the task.
 
 See [GitHub Issues](../plugins/github-source/README.md), [Azure Boards](azure-devops.md) and
 [Jira](../plugins/jira-source/README.md).
+
+Each source operation runs in its own process and is stopped after 30 s. A source that needs longer, for example to
+renew a sign-in in a headless browser, can ask for up to 2 minutes with `timeoutMs` in its `worca-cc-plugin.json`; an
+older Worca ignores the key with a warning. A hosted Worca behind Cloudflare ends a request at 100 s whatever the
+source asks for: see [Remote access](remote-access.md#limits).
 
 ## Drive runs from chat
 
