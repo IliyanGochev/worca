@@ -1171,6 +1171,11 @@ const SSH_ALIAS_TIMEOUT_MS = 3_000;
 // A plain host name. Anything else (a leading `-` would be an ssh option) is never passed to ssh, nor accepted from it.
 const HOST_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
+/** One remote URL's identity as listRemotes reads it (an ssh Host alias resolved), or null when it names no hosted repository. */
+export async function resolveRemoteUrl(url) {
+  return resolveSshAlias(url, parseRemoteUrl(url));
+}
+
 /**
  * `parsed` as the real host names it when `url` is an ssh URL whose host is no known forge: `ssh -G` prints the
  * configuration ssh would use (reading ~/.ssh/config, no connection), and its `hostname` line is the real host. The
@@ -1857,6 +1862,26 @@ export async function checkConflictMerge(projectDir, { baseSha, from, to } = {})
   const m = await leftoverMarkers(projectDir, { from, to });
   if (!m.ok) return m;
   return { ok: true, merged: anc.ok, markers: m.markers };
+}
+
+/**
+ * Does the full ref `ref` hold commit `sha`? A ref or a commit that is not there is `holds: false`, not an error (a
+ * never-fetched commit makes `merge-base --is-ancestor` exit 128). → { ok:true, holds } | { ok:false, error }.
+ */
+export async function refHoldsCommit(projectDir, { ref, sha } = {}) {
+  if (!projectDir || !ref || !sha) return { ok: false, error: 'projectDir, ref and sha are required' };
+  const failed = (r) => ({ ok: false, error: (r.stderr || '').trim() || `git exited ${r.code}` });
+  // Both reach git as arguments, so their shape is checked: neither can read as an option. No `--end-of-options`,
+  // whose exit 1 on a git that does not know it would read as "not contained".
+  if (!ref.startsWith('refs/') || !/^[0-9a-f]{4,64}$/i.test(sha)) return { ok: false, error: 'not a full ref name and a commit sha' };
+  for (const name of [ref, sha]) {
+    const r = await _run('git', ['rev-parse', '--verify', '-q', `${name}^{commit}`], { cwd: projectDir });
+    if (r.code === 1) return { ok: true, holds: false };
+    if (!r.ok) return failed(r);
+  }
+  const anc = await _run('git', ['merge-base', '--is-ancestor', sha, ref], { cwd: projectDir });
+  if (!anc.ok && anc.code !== 1) return failed(anc);
+  return { ok: true, holds: anc.ok };
 }
 
 // Test seam: swap the command runner + clear the gh memo. Mirrors server.mjs#_testing.

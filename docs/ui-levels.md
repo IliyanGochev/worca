@@ -268,7 +268,8 @@ branch are skipped, counted apart on the checks line ("· 2 also failing on dev"
 and named in the fix brief as not the PR's to fix. A failed check is never re-run on the same
 commit: it goes straight to a fix. A failure the base head has no result for
 yet waits up to 30 minutes for it; and when the PR is behind its base and the base
-head passes the failing check, the base is merged in first. When it merges cleanly
+head passes the failing check, the base is merged in first, taken from the remote of the PR's own repository (else the
+project's Sync remote). When it merges cleanly
 Worca writes the merge commit itself and pushes it: no agent, and no fix run used.
 Only a conflicting merge starts a fix run, which merges the base in and nothing else. Review
 text is untrusted code feedback. Each fix run is an unattended

@@ -415,7 +415,7 @@ import {
 import {
   fetchRemote, remoteInfo, syncStatus, fastForward, resolveSourceRef, commitsBetween, isSafeBranchName, isSafeRemoteName, scrubGitText,
   INTERACTIVE_TTL_MS, INTERACTIVE_TIMEOUT_MS, RUN_TIMEOUT_MS, checkBaseMerge, mergeBaseInto, startConflictMerge, branchCheckouts,
-  checkCombine, writeCombinedBranch, fetchPullHead,
+  checkCombine, writeCombinedBranch, fetchPullHead, prBaseRemote,
 } from '../src/core/git-sync.mjs';
 import { SHIP_MODES } from '../src/shared/ship-modes.mjs';
 import { recordRunRelease, draftReleasesOnMerge } from '../src/core/draft-release.mjs';
@@ -429,7 +429,7 @@ import { runSyncOpts, syncPrecheck } from '../src/core/sync-before-run.mjs';   /
 import { hasGh, pushBranch, createPr, createIssue, prMergeable, listRemotes, listRemoteBranches, prBaseBranch, sameRepo, readPrBody, editPrBody, branchPushedTo, branchTips, tipsRelation,
   prProviderFor, prHostsAvailable, anyPrHost, issueClosingLine, promptIssueRefLine, parseGithubIssueUrl, FORK_REFUSALS,
   prWatchSnapshot, prChecks, prWatchJobLog, prWatchReply, prWatchComment, commitSubjects, checkConflictMerge,
-  uncommittedPatch, ghItemSummaries, ghApi, branchExists, commitsAhead } from '../src/core/git-info.mjs';
+  uncommittedPatch, ghItemSummaries, ghApi, branchExists, commitsAhead, refHoldsCommit } from '../src/core/git-info.mjs';
 import { prNumberFromUrl, forgeOfPrUrl, FORGE_LABEL, REST_PR_FORGES } from '../src/core/forge.mjs';
 import { getWatch, setWatch, createPrWatcher, watchActive, FIX_WORKFLOW_ID, stoppedWatchFact } from '../src/core/pr-watch.mjs';
 import { onRunEnded } from '../src/core/pr-status-read.mjs';
@@ -6101,12 +6101,14 @@ function terminalResolveOnBranch({ projectDir, branch }) {
 /** Merge-first with no agent (#620's Update branch merge): only a clean merge onto the exact preflight head. */
 async function prWatchMergeBase({ projectDir, branch, base, remote, headSha }) {
   const c = await checkBaseMerge(projectDir, { base, feature: branch, remote, maxAgeMs: INTERACTIVE_TTL_MS });
-  if (c.status !== 'clean' || c.headSha !== headSha) return { ok: true, merged: false, status: c.status };
+  // checkBaseMerge falls back to the LOCAL base when <remote>/<base> is gone: never merged for a PR.
+  if (c.status !== 'clean' || c.headSha !== headSha || c.remote !== remote) return { ok: true, merged: false, status: c.status };
   const r = await mergeBaseInto(projectDir, { feature: branch, baseSha: c.baseSha, headSha, baseRef: c.baseRef, tree: c.tree, remote: c.remote });
   return r.ok ? { ok: true, merged: true, to: r.to, baseSha: c.baseSha } : { ok: false, kind: r.kind, error: r.error };
 }
 /** The watched PR's origin run: its member project and branch, plus what its fix runs keep (guardrails, the
- *  engine it ran on, a mock run's flag, which only its resume point persists), or null when gone. */
+ *  engine it ran on, a mock run's flag, which only its resume point persists), or null when gone. `baseRemote` is the
+ *  project's sync remote, used when no git remote matches the PR's repository. */
 function prWatchOrigin(w) {
   const row = findPipelineRowById(w.pipelineId);
   if (!row || row.archived_at) return null;
@@ -6149,6 +6151,8 @@ const prWatcherDeps = {
     subjects: ({ projectDir, from, to }) => commitSubjects(projectDir, from, to),
     checkMerge: ({ projectDir, ...range }) => checkConflictMerge(projectDir, range),
     mergeBase: prWatchMergeBase,
+    baseRemote: ({ projectDir, prUrl, prefer }) => prBaseRemote(projectDir, prUrl, { prefer }),
+    baseContains: ({ projectDir, remote, base, sha }) => refHoldsCommit(projectDir, { ref: `refs/remotes/${remote}/${base}`, sha }),
   },
   // A person resolving in a terminal holds the branch like a live run: the watcher waits for them.
   liveOnBranch: (where) => liveRunOnBranch(where) || terminalResolveOnBranch(where),

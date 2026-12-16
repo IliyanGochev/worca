@@ -1238,3 +1238,19 @@ A card sets up the composer and nothing more: New run, Build workflow and Schedu
 ## One list of a run's files
 
 The run page's Agents tab no longer has an **Artifacts (N)** button under each agent card. The Artifacts tab lists the run's files.
+
+## Watch PR merges the base from the pull request's repository
+
+**Watch PR now takes the base it merges from the remote of the pull request's own repository, not from your Sync remote.**
+
+In a fork, where Sync remote is `origin` and the pull request is on `upstream`, a conflict or behind fix run used to merge
+your fork's old copy of the base. It now fetches and merges `upstream`'s. With no remote for the pull request's
+repository, the Sync remote is used as before. If the fetched base lacks the commit the pull request reports, no fix run
+starts: the watch stops and names the missing ref. Once you have fetched it, use **Resolve** for a merge conflict, or
+turn **Watch PR** off and on for a PR that is only behind. Pushing is unchanged.
+
+Chips: Watch PR · Git
+
+Pull requests (add each number when it opens):
+
+- Watch PR merges the base from the pull request's repository
