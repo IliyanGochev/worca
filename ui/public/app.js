@@ -92,6 +92,7 @@ const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', resolving: fals
 import { icon, runIcon, setRunButton, RUN_ICON } from './icons.mjs';
 import { subagentAliasLabel, subagentAliasTitle, roleOf, ROLE_LABELS, toolDecidesText } from '../../src/shared/model-roles.mjs';
 import { HELPER_JOBS } from '../../src/shared/model-jobs.mjs';
+import { reviewerStopSentence } from '../../src/shared/reviewer-stop-words.mjs';
 import { remoteOnlyNames } from './source-branch-picker.mjs';
 import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, DEFAULT_CHAT_SOURCE_BRANCH } from '../../src/shared/chat-source-branch.mjs';
 import { paintMarkedSelect } from './models/brand-marks.mjs';
@@ -3102,6 +3103,8 @@ function onState(r, msg) {
   if (typeof msg.startedBy === 'string' && msg.startedBy) r.startedBy = msg.startedBy;
   // Who stopped / paused / resumed it (run-harness _recordAction), on every state snapshot.
   if (msg.lastAction === null || (msg.lastAction && typeof msg.lastAction.by === 'string')) r.lastAction = msg.lastAction;
+  // The reviewer ended the run: its reason (null once a state frame says there is none).
+  if (msg.reviewStop === null || (msg.reviewStop && typeof msg.reviewStop.reason === 'string')) r.reviewStop = msg.reviewStop;
   // Mirror the on-disk pipeline short id the orchestrator stamps onto state.id
   // after createPipeline. The server captures the same field (ui/server.mjs
   // wireRun); without this the run model only ever gets a pipelineId from the
@@ -33686,6 +33689,7 @@ function rdStateCopy(r, stepName) {
     const at = r.finishedAtMs
       ? ` Finished at ${startedLabel(new Date(r.finishedAtMs).toISOString())}.`
       : '';
+    if (r.status === 'stopped' && r.reviewStop && r.reviewStop.reason) return `${reviewerStopSentence(String(r.reviewStop.reason))}${at}`;
     const by = r.status === 'stopped' && r.lastAction && r.lastAction.kind === 'stop' ? personLabel(r.lastAction.by) : '';
     return `${runStatusMeta(r).word}${by ? ` by ${by}` : ''}.${at}`;
   }
@@ -37126,6 +37130,7 @@ const mergeBackFactsOf = (h) => (h && h.sameAsSource === true && h.mergeBack
 const histRun = (p, st = null) => ({ status: String((p && p.status) || (st && st.status) || '').toLowerCase(),
   pauseReason: (p && p.pauseReason) || '', pr: runPrFor(p, storedPrOf(p && p.id)), ...(p && p.inBase ? { inBase: p.inBase } : {}),
   ...(p && p.prUnknown ? { prUnknown: true } : {}),
+  ...(p && p.reviewStop && typeof p.reviewStop.reason === 'string' ? { reviewStop: { reason: p.reviewStop.reason } } : {}),
   ...(memberPrsOf(p).length ? { memberPrs: memberPrsOf(p) } : {}), ...mergeBackFactsOf(p),
   // D24: passed through for the model; the saved state's branch carries a round marker on a frozen row.
   // A round's History row carries its marker as `roundOf` (run-model roundOf reads `.round`).
@@ -37187,7 +37192,7 @@ const roundsSig = (r) => (r.rounds && r.rounds.length ? [r.roundsLine || '', r.r
 // A group row paints its words: a new word rebuilds the row. Every row's signature also holds its ring's form and the
 // real step its line names; the ring's fill is not in it (paintRings moves it in place).
 const groupLineSig = (r) => listLine(r, { time: Number.isFinite(r.activityMs) ? rowTime(r.activityMs, Date.now()) : '' });
-const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
+const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, r.reviewStop || '', roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
   r.model.pr ? [r.model.pr.id, r.model.pr.word, r.model.pr.title, r.model.pr.icon, r.model.pr.pending ? 1 : 0] : 0, r.ring ? r.ring.form : '', r.stepAt ? [r.stepAt.label, r.stepAt.detail] : 0,
   r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0,
   r.kind === 'chain' ? [r.open ? 1 : 0, r.members.map((m) => [m.key, m.model.state, m.model.line, m.title, m.href, m.cost ?? null, m.model.symbol || '', roundsSig(m), m.ring ? m.ring.form : '',
@@ -39802,7 +39807,7 @@ function stepperNodeLabel(stepper, id) {
 const needStopBy = (a) => (a && a.kind === 'stop' ? personLabel(a.by) : '');
 /** C3 `end`: the failed step (its stepper label), who stopped the run, and when it finished as 24-hour HH:MM: the
  *  finish this tab saw, else the latest ledger row's end. */
-function needEnd(run, { by = '', finishedAtMs = null } = {}) {
+function needEnd(run, { by = '', finishedAtMs = null, reviewStop = '' } = {}) {
   const rows = Array.isArray(run && run.steps) ? run.steps : [];
   const failed = ledgerRows(run || {}).filter((x) => x && x.status === 'error').pop();
   const step = failed && failed.nodeId ? stepperNodeLabel(run.stepper, failed.nodeId) : '';
@@ -39813,7 +39818,7 @@ function needEnd(run, { by = '', finishedAtMs = null } = {}) {
       if (Number.isFinite(t) && t > ms) ms = t;
     }
   }
-  return { step, by, at: ms ? startedLabel(new Date(ms).toISOString()).slice(0, 5) : '' };
+  return { step, by, reviewStop, at: ms ? startedLabel(new Date(ms).toISOString()).slice(0, 5) : '' };
 }
 /** C3 `pause` of a parked run: its reason, the parked line (never the question's "until the questions above are
  *  answered") and, on a cost pause, the cost words (no clock in them, so the need stays the same between frames, I2).
@@ -39882,7 +39887,7 @@ function rovNeedFacts(screen, f, extra = {}) {
     return { ...common, status,
       ask: r.pendingQuestion ? needAsk(r, r.pendingQuestion) : null,
       pause: NEED_PARKED.has(status) ? needPause(r, status, r.stepper) : null,
-      end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs }) : null,
+      end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs, reviewStop: (r.reviewStop || g.reviewStop || {}).reason || '' }) : null,
       base: null,
       review: files.length ? { sandbox: execEnvTitle(r.execEnv), files } : null,
       // As the old banner: the retry's end as local HH:MM (runNeeds prints it as given).
@@ -39908,7 +39913,7 @@ function rovNeedFacts(screen, f, extra = {}) {
   return { ...common, status,
     ask: t && t.pendingQuestion ? needAsk(t, t.pendingQuestion) : null,
     pause,
-    end: RD_TERMINAL.includes(status) ? needEnd(st, { by: needStopBy(seen && seen.lastAction), finishedAtMs: seen && seen.finishedAtMs }) : null,
+    end: RD_TERMINAL.includes(status) ? needEnd(st, { by: needStopBy(seen && seen.lastAction), finishedAtMs: seen && seen.finishedAtMs, reviewStop: (st.reviewStop || {}).reason || '' }) : null,
     base: f.baseLine ? { canResolve: !!f.baseLine.canResolve, prOpen: !!f.baseLine.prOpen, fixing: !!f.baseLine.fixing, name: f.base || '' } : null,
     review: files.length ? { sandbox: execEnvTitle(st.execEnv), files } : null,
     network: null,
