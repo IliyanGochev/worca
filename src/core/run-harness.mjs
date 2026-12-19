@@ -6788,8 +6788,9 @@ export class RunHarness extends EventEmitter {
    * @param {{excludePathspecs?:string[]}} [opts] §8.8 exclusion set for this
    *   worktree. Since the native-rules revision every run passes one (the memory mount),
    *   so the argv is `git add -A -- . :(exclude).claude/rules/worca`, preceded by a
-   *   `git rm -r --cached --ignore-unmatch -- .claude/rules/worca` that unstages anything an
-   *   agent force-staged there (`git add -A` with an exclude never unstages); the DEFAULT empty
+   *   `git reset -q HEAD -- ':(literal).claude/rules/worca'` that drops anything an agent
+   *   force-staged there and restores HEAD's version of a tracked path (`git add -A` with an
+   *   exclude never unstages); the DEFAULT empty
    *   array (a refused mount) still reproduces the bare `git add -A`. The detached
    *   `_teardownRunRoot` path commits through this same method, so it is covered too.
    * @returns {Promise<{ok:true,committed:boolean,sha:string|null}|
@@ -6841,8 +6842,19 @@ export class RunHarness extends EventEmitter {
     // then refuse the mount for the rest of the run. Drop the exclusion set from the index first —
     // a no-op (exit 0) when nothing under it is staged, thanks to --ignore-unmatch.
     if (excludePathspecs.length) {
-      await this._gitIndexWrite(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--',
-        ...excludePathspecs.map((s) => s.replace(/^:\(exclude\)/, ''))], gitOpts);
+      const exPaths = excludePathspecs.map((s) => s.replace(/^:\(exclude(?:,literal)?\)/, ''));
+      // Per path: `git reset HEAD -- <path>` restores HEAD's blob for a tracked path (so a staged edit of the
+      // project's own settings never rides into the try's commit — the exclude pathspec alone never unstages)
+      // and drops a staged-new file under the path (which a path-granular "HEAD tracks this dir" skip missed).
+      // `:(literal)` keeps a `*`, `?` or `[` in a setup-made path from expanding as a glob.
+      const literal = exPaths.map((p) => `:(literal)${p}`);
+      const reset = await this._gitIndexWrite(['reset', '-q', 'HEAD', '--', ...literal], gitOpts);
+      if (!reset.ok) {
+        // An unborn HEAD (older git refuses `reset HEAD`): nothing is tracked, so dropping staged entries is safe.
+        const head = await this._git(['rev-parse', '--verify', '--quiet', 'HEAD'], gitOpts);
+        if (!head.ok) await this._gitIndexWrite(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...literal], gitOpts);
+        // HEAD exists yet git could not reset: fail safe — never remove the excluded paths from the index.
+      }
     }
     const addEx = await this._addableExcludes(excludePathspecs, gitOpts);
     const add = addEx.length
@@ -8591,7 +8603,7 @@ export class RunHarness extends EventEmitter {
 
   /** `ex` (`:(exclude)path` pathspecs) minus the paths an ignore rule already covers, which `git add` refuses (withoutIgnored). */
   async _addableExcludes(ex, gitOpts) {
-    const paths = ex.map((s) => s.replace(/^:\(exclude\)/, ''));
+    const paths = ex.map((s) => s.replace(/^:\(exclude(?:,literal)?\)/, ''));
     const keep = new Set(await withoutIgnored(paths, (args) => this._git(args, gitOpts)));
     return ex.filter((_, i) => keep.has(paths[i]));
   }
