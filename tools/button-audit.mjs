@@ -25,6 +25,8 @@ export const BUTTON_SPEC = Object.freeze({
   // A tone sets the weight of every button that wears it.
   shapes: Object.fromEntries(button.shapes.filter((e) => e.height !== undefined).map(({ class: c, height, corner, fontSize }) => [c, { height, corner, fontSize }])),
   tones: Object.fromEntries(button.tones.filter((e) => e.weight !== undefined).map(({ class: c, weight }) => [c, { weight }])),
+  // A state that sets its own weight (picked: the held pick reads 600), checked like a tone's.
+  states: Object.fromEntries((button.states ?? []).filter((e) => e.weight !== undefined && e.class).map(({ class: c, weight }) => [c, { weight }])),
   // One control size on the run page bar: its made .btn-sm actions (syncActions, shared with the chat run card) are
   // medium there (style.css `:is(.rd-bar,.hd-bar) .rd-bar-end > …`). The chat head's tool icons are the same joined
   // group (chat/chat-shell.css `.chat-head > .chat-tool-icons > .tool-icon`).
@@ -78,7 +80,8 @@ export function auditButtons(root, spec, env) {
     if (cs.backgroundImage && cs.backgroundImage !== 'none') bad('gradient', cs.backgroundImage);
     if (cs.boxShadow && cs.boxShadow !== 'none') bad('shadow-at-rest', cs.boxShadow);
     if (cs.fontSize !== (shape ? shape.fontSize : spec.fontSizes[size])) bad('font-size', cs.fontSize);
-    const weight = tone ? tone.weight : variants[0] === 'btn-primary' ? '600' : '500';
+    const state = Object.entries(spec.states ?? {}).find(([c]) => el.classList.contains(c))?.[1];
+    const weight = state ? state.weight : tone ? tone.weight : variants[0] === 'btn-primary' ? '600' : '500';
     if (String(cs.fontWeight) !== weight && !spec.weightExempt.some((x) => el.matches(x))) bad('font-weight', cs.fontWeight);
     // A14: at most 3 words of visible text (the aria-label may be longer); decided exceptions: "Approve with N open
     // issue(s)", the Add marketplace result's "Browse these N plugins" and "N notes from the manifest" (marketplace P7),

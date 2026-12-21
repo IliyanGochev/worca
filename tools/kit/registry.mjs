@@ -32,7 +32,7 @@ export const COMPONENTS = Object.freeze([
     shapes: [...pick([['rect'], ['icon', 'btn-icon'], ['block', 'btn-block']]), { name: 'pill', class: 'btn-pill', height: 40, fontSize: '13px', corner: '999px' }],
     tones: [...pick([['neutral']]), { name: 'soft', class: 'btn-soft', weight: '600' }, { name: 'accent', class: 'btn-accent', weight: '600' }],
     states: [{ name: 'disabled', attrs: ['disabled'], pseudo: ':disabled' }, { name: 'busy', class: 'is-busy' }, { name: 'done', class: 'is-done' },
-      { name: 'quiet-danger', class: 'is-danger' }, { name: 'picked', class: 'is-picked' }],
+      { name: 'quiet-danger', class: 'is-danger' }, { name: 'picked', class: 'is-picked', weight: '600' }],
     parts: ['btn-ic', 'btn-spin', 'run-ic', 'ic'],
     guests: guests('buttons-component.css names it to place its button', 'chat-home-preset', 'ask-card-open-np', 'rd-prs-link'),
     hooks: [],

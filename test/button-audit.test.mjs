@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
 import { auditButtons, auditSizes, auditStray, auditSurface, auditType, BUTTON_SPEC, SIZE_SPEC, STRAY_SPEC, SURFACE_SPEC, TYPE_SPEC } from '../tools/button-audit.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
@@ -429,4 +430,10 @@ test('slice 3: the facts list\'s Watching and Commit it yourself are controls; a
     <button type="button" class="rd-fact-act">Commit it yourself</button></div><button type="button" class="odd">x</button></div>`).window.document;
   const got = auditStray(doc.getElementById('v'), STRAY_SPEC, { rect: () => ({ width: 10, height: 10 }) }).map((f) => f.sig);
   assert.deepEqual(got, ['button.odd']);
+});
+
+test('a state that sets its own weight is read from the registry: the picked button reads 600, like a tone', () => {
+  assert.deepEqual(BUTTON_SPEC.states['is-picked'], { weight: '600' });
+  const css = readFileSync(new URL('../ui/public/design-system/buttons-component.css', import.meta.url), 'utf8');
+  assert.match(css, /\.btn\.is-picked\{[^}]*font-weight:600/, 'the CSS and the registry agree');
 });
