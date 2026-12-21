@@ -88,6 +88,7 @@
   "kitchen|text|span.badge.blue||rgb(55, 130, 168)|rgb(222,239,247)",
   "kitchen|text|span.badge.error||rgb(197, 72, 58)|rgb(251,227,224)",
   "kitchen|text|span.badge.paused||rgb(166, 101, 16)|rgb(252,232,200)",
+  "kitchen|text|span.badge.peach||rgb(181, 117, 26)|rgb(252,238,218)",
   "kitchen|text|span.badge.red||rgb(197, 72, 58)|rgb(251,227,224)",
   "kitchen|text|span.badge.running||rgb(181, 117, 26)|rgb(252,238,218)",
   "kitchen|text|span.badge.stopped||rgb(197, 72, 58)|rgb(251,227,224)",
