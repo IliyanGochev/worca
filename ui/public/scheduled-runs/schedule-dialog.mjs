@@ -246,7 +246,7 @@ export function openScheduleDialog({
       h('label', { class: 'sx-ns-between', for: 'sx-ns-between' }, betweenIn, h('span', { text: 'Only between' })), fromIn, rangeDash, toIn);
     const subBox = h('div', { class: 'sx-ns-sub' },
       h('div', { class: 'sx-ns-line' }, h('label', { for: 'sx-ns-plan', text: 'How often' }), wrap(planSel)), timesLine, stepLine, rangeBox);
-    const moreBtn = h('button', { type: 'button', class: 'link-btn link-btn-ink link-btn-tall sx-ns-more', text: 'More than once a day' });
+    const moreBtn = h('button', { type: 'button', class: 'link-btn link-btn-quiet link-btn-tall sx-ns-more', text: 'More than once a day' });
     const repeatBox = h('div', { class: 'sx-ns-repeat' }, daysBox, mdayLine, atRow, subBox, moreBtn);
 
     const quickBox = h('div', { class: 'sx-ns-quick', role: 'group', 'aria-label': 'Quick picks' });
@@ -331,9 +331,9 @@ export function openScheduleDialog({
 
     const warnEl = warning ? h('p', { class: 'sx-ns-warn', text: warning }) : null;
     const err = h('p', { class: 'sx-ns-err', role: 'alert', hidden: true });
-    const cancelBtn = h('button', { type: 'button', class: 'btn btn-pill btn-pill-wide sx-ns-cancel', text: 'Cancel' });
+    const cancelBtn = h('button', { type: 'button', class: 'btn btn-pill sx-ns-cancel', text: 'Cancel' });
     const confirm = confirmLabel || CONFIRMS[mode];
-    const okBtn = h('button', { type: 'button', class: 'btn btn-primary btn-pill btn-pill-wide sx-ns-ok', text: confirm });
+    const okBtn = h('button', { type: 'button', class: 'btn btn-primary btn-pill sx-ns-ok', text: confirm });
 
     const card = h('div', { class: 'card sx-ns dlg-sheet' }, title, closeBtn, whatSec, whenSec, checkSec, warnEl, err, cancelBtn, okBtn);
     layoutDialog(card, { head: [title, closeBtn], foot: [cancelBtn, okBtn] });

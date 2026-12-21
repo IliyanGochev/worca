@@ -53,7 +53,7 @@
 .sx-ns-warn{margin:0;padding:10px 13px;border-radius:var(--r-sm);background:var(--amber-wash);border:1px solid var(--amber-line);font-size:var(--fs-meta);}
 .sx-ns-err{margin:0;color:var(--red-ink);font-size:var(--fs-body);}
 
-/* Foot: Cancel and Schedule are 40px pills (.btn-pill-wide); the foot itself is the library's .dlg-sheet. */
+/* Foot: Cancel and Schedule are 40px library pills (.btn-pill); the foot itself is the library's .dlg-sheet. */
 
 /* At 560px and below the sheet fills the screen (.dlg-sheet, dialog-anatomy.css); the modal drops its padding. */
 @media (max-width:560px){

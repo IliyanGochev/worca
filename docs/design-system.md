@@ -201,18 +201,18 @@ button outside `.btn` must be a shared control or a row a person opens (checked 
 disabled Save keeps its ink fill at 70% opacity, not the 45% grey of other disabled buttons, so it still reads as the
 primary.
 The pill: `.btn.btn-pill` is 40px high, fully round (`--r-pill`), 13px, and replaces the size (no `.btn-sm` or
-`.btn-lg` beside it; `.btn-pill.btn-icon` is a 40px circle). Its padding has named steps and nothing else: 16px with an
-8px gap, `.btn-pill-snug` 14px with a 6px gap, `.btn-pill-wide` 20px with an 8px gap. Two tones colour a pill for the
+`.btn-lg` beside it; `.btn-pill.btn-icon` is a 40px circle). Its padding is 16px with an
+8px gap, on every pill: there is no other step. Two tones colour a pill for the
 cards beside a chat and the Schedules page: `.btn-soft` (the raised grey, `--cwg-fill`) and `.btn-accent` (the accent,
 `--cwg-accent`); both have no border and weigh 600. `.btn-primary` stays beside `.btn-accent`, so the toast and the
 one-primary rule still see the main action. A tone has two states of its own: held (`aria-disabled="true"`, never
 `disabled`, so the focus stays) and starting (`data-state="starting"` or `aria-busy="true"`, the accent's tint). Neither
 has a hover look. Feature CSS may place a pill (flex, `min-width`, margin), not paint it: no height, padding, corner,
 colour or weight of its own.
-The Schedules page adds a tone and two states. `.btn-on-amber` sits on an amber card (the Needs you cards): an `--amber-ring` edge,
-no fill, and no fill on hover either. `.btn-quiet.is-danger` is a quiet button in `--red-ink-strong` that stays red on hover.
-`.btn.is-picked` is a picked toggle (the Any day button while a day is picked): solid ink, with the primary's hover, so it stays
-readable under the pointer.
+Two states. `.btn-quiet.is-danger` is a quiet button in `--red-ink-strong` that stays red on hover. `.btn.is-picked` is a
+button that holds a pick (the Any day button while a day is picked). It wears the house's pressed look, as a pressed filter
+chip does: `--field` fill, an ink edge, ink text, 600. Solid ink stays the primary's. The Needs you cards' buttons are plain
+pills (`.btn.btn-pill`, one `.btn-primary`): there is no tone for a button on an amber card.
 Add a variant, size, shape or tone to the library itself, never to a feature's CSS: the CSS in `design-system/`, the
 component's entry in `tools/kit/registry.mjs`, this section and a test, in one change (the `worca-ui` skill lists them).
 ### Copy button (checked)
@@ -895,7 +895,7 @@ button's hover reaching 8px past the text; a 15px file glyph in a 20px slot, the
 middle, its head cut and its last part whole, "10-12-26-tracker-runs-chat-outside" + "-review.md", "+N" and a chevron;
 the newest document the run wrote, else its newest file, never what the run was started with (its prompt, a
 workspace's description, its plan, the files handed to it) nor Worca's own records of it; no file row when another
-card of the group opens the run's files) and its one action as a 40px pill (13px / 600, `.btn.btn-pill.btn-pill-snug` with the tone), as a widget's buttons are
+card of the group opens the run's files) and its one action as a 40px pill (13px / 600, `.btn.btn-pill` with the tone), as a widget's buttons are
 (`.chat-run-acts`, 6px under the block above, 8px under the file row): Answer (the accent, its arrow after the label),
 Resume (the accent), Open (`--cwg-fill`; `--ink` on a failed run), View PR (a link that opens the pull request in a new
 tab, with the external glyph), and Create PR and Fix conflicts (the accent, Advanced) beside an Open that shows at
@@ -963,7 +963,7 @@ Keyboard: the groups and cards top to bottom; in a group the run card's top row 
 its actions, then its docked cards; in a card its fold button, its ×, its rows that open, then its buttons. A hide moves
 the focus to the next card's fold button, else to its group's run card's, else to the composer.
 Buttons (C12): a card's buttons are one row of 40px pills at its foot (`.chat-widget-btns`, 6px apart, 10px under the
-rows or a folded card's head, 14px in), drawn while the card is folded too. Each is a library button, `.btn.btn-pill.btn-pill-snug`
+rows or a folded card's head, 14px in), drawn while the card is folded too. Each is a library button, `.btn.btn-pill`
 (› Button); the card's CSS only places it (flex ratios, `min-width:0`, the waiting stack), and flex alone sets its width
 (no `.btn-block`). The view's first button is the main one, `.btn.btn-primary.btn-accent`: it is the accent
 (`--cwg-accent`, `--cwg-on-accent`), 600 at 13px, and stands last in the row, at the right, a little wider (flex 1.35);
@@ -1100,11 +1100,11 @@ in their own part, listed right after `scheduled-runs/schedules-page.css`. It is
 centring) with a `.dlg` card whose regions carry their own padding (the card sets `--pad-card:0`, so the regions do not
 bleed). Pressed chips and day chips are a selected filter, as the picked calendar day: solid ink stays the primary
 button's and the first of the three next-start pills'. The task is a `.textarea.textarea-lg`, the presets, quick picks and days are
-`.filter-chip.filter-chip-pill` (a day adds `.filter-chip-round`), the start pills are `.time-pill.on-field` and More, Change, Change
+`.filter-chip.filter-chip-pill` (a day adds `.filter-chip-round`), the start pills are `.time-pill.on-field`, More is `.link-btn.link-btn-quiet.link-btn-tall` (grey, the text's weight) and Change, Change
 of the timezone and Try again are `.link-btn.link-btn-ink.link-btn-tall`. Close, Cancel and Schedule are library pills (`.btn.btn-pill`:
-Close is `.btn-quiet.btn-icon`, Cancel and Schedule add `.btn-pill-wide`, Schedule is `.btn-primary`) and obey every rule of
+Close is `.btn-quiet.btn-icon`, Schedule is `.btn-primary`) and obey every rule of
 the button audit; the chips and the text buttons are library controls (`.filter-chip`, `.link-btn`). Schedule is a plain
-`.btn-primary.btn-pill.btn-pill-wide` (20px sides, weight 600). The card is `.dlg.dlg-sheet`. At 560px and below
+`.btn-primary.btn-pill` (16px sides, weight 600). The card is `.dlg.dlg-sheet`. At 560px and below
 the dialog fills the screen (no corner, no shadow) and Cancel and Schedule share the foot's width; at 720px, the boards'
 width, it stays the drawn card. Reduced motion drops its rise.
 
@@ -1123,10 +1123,10 @@ width, it stays the drawn card. Reduced motion drops its rise.
 | check panel radius 16, `#F6F6F4` | `--r-lg`, `--field` |
 | sentence 17 | `--fs-subpage` (18) |
 | next-start pills, first in ink | `.time-pill.on-field`; the first `.is-next` |
-| More and Change 44 | `.link-btn.link-btn-ink.link-btn-tall`: 40px, underlined, no border |
+| More and Change 44 | `.link-btn.link-btn-tall`, More `.link-btn-quiet`, Change `.link-btn-ink`: 40px, underlined, no border |
 | warning | `--amber-wash`, `1px solid var(--amber-line)`, `--r-sm` |
 | error | `--red-ink` |
-| Cancel and Schedule 44, radius 999 | `.btn.btn-pill.btn-pill-wide` 40px |
+| Cancel and Schedule 44, radius 999 | `.btn.btn-pill` 40px |
 
 ### Composer bar
 The chat composer's row is compact (`.ask-composer-row[data-bar="compact"]`): project, Requirements and Sets are

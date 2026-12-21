@@ -461,7 +461,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     const acts = h('div', { class: 'sx-need-acts' });
     for (const spec of card.buttons) {
       const key = holdKey(spec.act, card.key);
-      const cls = `btn btn-pill${spec.primary ? ' btn-primary' : ' btn-on-amber'}`;
+      const cls = `btn btn-pill${spec.primary ? ' btn-primary' : ''}`;
       const b = h('button', { type: 'button', class: cls, 'data-act': spec.act, disabled: itemBusy(card.key), 'aria-busy': busy.has(key) ? 'true' : null,
         text: spec.act === 'run' || spec.act === 'run-series' ? null : spec.label });
       if (spec.act === 'run' || spec.act === 'run-series') setRunButton(b, 'Run now');

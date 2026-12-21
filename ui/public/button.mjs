@@ -7,8 +7,8 @@ import { icon } from './icons.mjs';
 const CLASS = Object.freeze({
   variant: { secondary: '', primary: 'btn-primary', quiet: 'btn-quiet', danger: 'btn-danger' },
   size: { medium: '', small: 'btn-sm', large: 'btn-lg' },
-  shape: { rect: '', icon: 'btn-icon', block: 'btn-block', pill: 'btn-pill', 'pill-snug': 'btn-pill-snug', 'pill-wide': 'btn-pill-wide' },
-  tone: { neutral: '', soft: 'btn-soft', accent: 'btn-accent', 'on-amber': 'btn-on-amber' },
+  shape: { rect: '', icon: 'btn-icon', block: 'btn-block', pill: 'btn-pill' },
+  tone: { neutral: '', soft: 'btn-soft', accent: 'btn-accent' },
 });
 
 /** What each option accepts: the registry's names for the button's variants, sizes, shapes and tones. */
@@ -36,8 +36,8 @@ function hookClasses(hook) {
  * @param {string} [o.ariaLabel]   required without a label
  * @param {string} [o.variant]     secondary (default) | primary | quiet | danger
  * @param {string} [o.size]        medium (default) | small | large
- * @param {string|string[]} [o.shape]  rect (default) | icon | block | pill | pill-snug | pill-wide, or a list of them
- * @param {string} [o.tone]        neutral (default) | soft | accent | on-amber
+ * @param {string|string[]} [o.shape]  rect (default) | icon | block | pill, or a list of them
+ * @param {string} [o.tone]        neutral (default) | soft | accent
  * @param {string} [o.icon]        an icons.mjs name, drawn before the label
  * @param {string} [o.href]        makes an `<a class="btn">`
  * @param {boolean} [o.pressed]    aria-pressed
@@ -55,13 +55,11 @@ export function makeButton(doc, { label, ariaLabel, variant = 'secondary', size 
   if (!hasLabel && !ariaLabel) throw new RangeError('button: an icon-only button needs an ariaLabel');
   const shapes = (Array.isArray(shape) ? shape : [shape]).map((s) => [s, known('shape', s)]);
   const picked = new Set(shapes.map(([s]) => s));
-  if (picked.has('pill-snug') && picked.has('pill-wide')) throw new RangeError('button: pill-snug and pill-wide are two steps of one padding');
   const classes = ['btn', known('variant', variant), known('size', size), known('tone', tone)];
   if (!hasLabel) picked.add('icon');
-  if (picked.has('pill-snug') || picked.has('pill-wide')) picked.add('pill');
   if (picked.has('pill') && size !== 'medium') throw new RangeError('button: a pill replaces the size; leave size at medium');
-  // pill first, its step after, then the rest, whatever order the caller wrote
-  for (const s of ['pill', 'pill-snug', 'pill-wide', 'block', 'icon']) if (picked.has(s)) classes.push(CLASS.shape[s]);
+  // pill first, then the rest, whatever order the caller wrote
+  for (const s of ['pill', 'block', 'icon']) if (picked.has(s)) classes.push(CLASS.shape[s]);
   if (danger) {
     if (variant !== 'quiet') throw new RangeError('button: danger is the red text of a quiet button; use variant "danger" for a red fill');
     classes.push('is-danger');

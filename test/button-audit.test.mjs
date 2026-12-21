@@ -273,7 +273,7 @@ test('the Schedules page\'s pills (Load more too) are .btn-pill buttons the audi
   for (const gone of ['button.sx-row-btn', 'button.sx-cal-day']) assert.ok(!BUTTON_SPEC.controls.includes(gone), `${gone} is a library class now`);
   assert.ok(!BUTTON_SPEC.controls.includes('button.sx-earlier'), 'the Earlier strip is gone');
   assert.deepEqual(run(`<div class="topbar-actions"><button class="btn btn-pill sx-day-btn" data-h="40">Any day</button>
-    <a class="btn btn-pill btn-pill-wide btn-primary" data-h="40" href="#new/schedule">New schedule</a></div>
+    <a class="btn btn-pill btn-primary" data-h="40" href="#new/schedule">New schedule</a></div>
     <section><button class="btn btn-pill sx-more" data-h="40">Load more</button><button class="row-btn row-btn-card sx-row-btn" data-h="68">Nightly audit</button>
     <button class="day-cell sx-cal-day" data-h="40">11</button><button class="btn btn-pill sx-back-days" data-h="40">Back to all days</button>
     <button class="btn btn-pill" data-h="40">Add a run after this one</button><button class="btn btn-pill btn-primary" data-h="40">Start the next anyway</button></section>
@@ -300,7 +300,7 @@ test('BUTTON_SPEC.shapes and .tones: the pill is 40px, 999px, 13px; the soft and
 
 test('a tone sets the weight: a soft or accent button at 500 fails, at 600 passes; a plain primary stays 600', () => {
   assert.deepEqual(run('<button id="a" class="btn btn-pill btn-soft" data-h="40">Later</button>', { a: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
-  assert.deepEqual(run('<button class="btn btn-primary btn-pill btn-pill-snug btn-accent" data-h="40">Start</button>'), []);
+  assert.deepEqual(run('<button class="btn btn-primary btn-pill btn-accent" data-h="40">Start</button>'), []);
   assert.deepEqual(run('<button id="a" class="btn btn-primary btn-pill btn-accent" data-h="40">Start</button>', { a: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
 });
 
@@ -309,18 +309,18 @@ test('the three-word rule: the Schedules labels are decided; widget, chip and ru
     assert.deepEqual(run(`<button class="btn btn-pill" data-h="40">${label}</button>`), [], label);
   }
   assert.deepEqual(BUTTON_SPEC.longLabelIn, ['.chat-widget-btns', '.chat-widgets-chip', '.chat-run-acts']);
-  assert.deepEqual(run('<div class="chat-widget-btns"><button class="btn btn-pill btn-pill-snug btn-soft" data-h="40">Waiting for your answer</button></div>'), []);
-  assert.deepEqual(run('<div class="chat-run-acts"><button class="btn btn-pill btn-pill-snug btn-soft" data-h="40">Open the finished run</button></div>'), []);
+  assert.deepEqual(run('<div class="chat-widget-btns"><button class="btn btn-pill btn-soft" data-h="40">Waiting for your answer</button></div>'), []);
+  assert.deepEqual(run('<div class="chat-run-acts"><button class="btn btn-pill btn-soft" data-h="40">Open the finished run</button></div>'), []);
   assert.deepEqual(run('<div class="topbar"><button class="btn btn-pill btn-soft" data-h="40">Waiting for your answer</button></div>').map((v) => v.rule), ['long-label']);
   // The skip is for that one rule: a wrong height in the same row is still found.
-  assert.deepEqual(run('<div class="chat-widget-btns"><button class="btn btn-pill btn-pill-snug btn-soft" data-h="32">Waiting for your answer</button></div>').map((v) => v.rule), ['height']);
+  assert.deepEqual(run('<div class="chat-widget-btns"><button class="btn btn-pill btn-soft" data-h="32">Waiting for your answer</button></div>').map((v) => v.rule), ['height']);
 });
 
 test('.sx-ns-ok is a plain primary pill since the cleanup (decision D8): weight 600, no exemption left', () => {
   assert.deepEqual(BUTTON_SPEC.weightExempt, []);
-  assert.deepEqual(run('<button id="o" class="btn btn-primary btn-pill btn-pill-wide sx-ns-ok" data-h="40">Schedule</button>', { o: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
-  assert.deepEqual(run('<button class="btn btn-primary btn-pill btn-pill-wide sx-ns-ok" data-h="40">Schedule</button>'), []);
-  assert.deepEqual(run('<button id="o" class="btn btn-primary btn-pill btn-pill-wide" data-h="40">Schedule</button>', { o: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
+  assert.deepEqual(run('<button id="o" class="btn btn-primary btn-pill sx-ns-ok" data-h="40">Schedule</button>', { o: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
+  assert.deepEqual(run('<button class="btn btn-primary btn-pill sx-ns-ok" data-h="40">Schedule</button>'), []);
+  assert.deepEqual(run('<button id="o" class="btn btn-primary btn-pill" data-h="40">Schedule</button>', { o: { fontWeight: '500' } }).map((v) => v.rule), ['font-weight']);
 });
 
 test('a line head\'s Open run is a Link button (.link-btn.link-btn-line), a library control (4.4)', () => {
@@ -348,10 +348,10 @@ test('the New schedule dialog\'s Close, Cancel and Schedule are .btn-pill button
     <div class="dlg-head"><button class="btn btn-quiet btn-pill btn-icon sx-ns-close" data-h="40" aria-label="Close"></button></div>
     <div class="dlg-body"><button class="filter-chip filter-chip-pill sx-ns-chip" aria-pressed="true" data-h="40">Every day</button>
     <button id="d" class="filter-chip filter-chip-pill filter-chip-round sx-ns-day" aria-pressed="false" data-h="40" aria-label="Monday">Mo</button>
-    <button class="link-btn link-btn-ink link-btn-tall sx-ns-more" data-h="40">More than once a day</button><button class="link-btn link-btn-ink link-btn-tall sx-ns-change" data-h="40">Change</button>
+    <button class="link-btn link-btn-quiet link-btn-tall sx-ns-more" data-h="40">More than once a day</button><button class="link-btn link-btn-ink link-btn-tall sx-ns-change" data-h="40">Change</button>
     <button class="link-btn link-btn-ink link-btn-tall sx-ns-tz-change" data-h="40">Change</button><button class="link-btn link-btn-ink link-btn-tall sx-ns-retry" data-h="40">Try again</button></div>
-    <div class="dlg-foot"><button class="btn btn-pill btn-pill-wide sx-ns-cancel" data-h="40">Cancel</button>
-    <button class="btn btn-primary btn-pill btn-pill-wide sx-ns-ok" data-h="40">Schedule</button></div></div></div>`, { d: pill }), []);
+    <div class="dlg-foot"><button class="btn btn-pill sx-ns-cancel" data-h="40">Cancel</button>
+    <button class="btn btn-primary btn-pill sx-ns-ok" data-h="40">Schedule</button></div></div></div>`, { d: pill }), []);
   // The excuse is the pill's own: a plain .btn with that corner still fails.
   assert.deepEqual([...new Set(run('<button id="p" class="btn btn-lg" data-h="40">x</button>', { p: pill }).map((v) => v.rule))], ['corner']);
 });

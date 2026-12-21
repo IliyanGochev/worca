@@ -24,10 +24,9 @@ and never regenerate it to get green.
 | You need | Use | Not |
 |---|---|---|
 | An action | `.btn` + one size (`.btn-sm`, `.btn-lg`) + one variant (`.btn-primary`, `.btn-quiet`, `.btn-danger`); `.btn-icon` for a square | a `<button>` with your own height, colour or corner |
-| A 40px round action | `.btn.btn-pill` (+ `.btn-pill-snug` or `.btn-pill-wide` for the padding step); no size beside it | `border-radius: 999px` on a feature class |
+| A 40px round action | `.btn.btn-pill`; no size beside it | `border-radius: 999px` on a feature class |
 | A grey or accent action beside a chat | `.btn-soft` / `.btn-accent` (with `.btn-primary` for the main one) | `background` / `color` on your own class |
 | Text, number, select | the native `<input>`, `<select>`, `<textarea>`; `.input-sm` / `.select-sm` for 28px | your own `height` or `padding` |
-| A button on an amber strip | `.btn-on-amber` | a local colour on `.btn` |
 | A text button | `.link-btn` (+ `.link-btn-ink`, `-sm`, `-tall`, `-line`) | `font` or `color` on a bare `.link-btn` |
 | A pressed/unpressed filter | `.filter-chip` (+ `.filter-chip-pill` for 40px, `.filter-chip-round` for a day) | a local `.x-chip` |
 | A time, a calendar day | `.time-pill`, `.day-cell` | a local pill or cell |

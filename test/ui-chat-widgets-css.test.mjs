@@ -435,13 +435,12 @@ test('css: the buttons are one row of 40px pills at the card\'s foot: the layout
     ':is(.chat-widget-btns,.chat-widgets-chip) > .btn[aria-disabled="true"]', ':is(.chat-widget-btns,.chat-widgets-chip) > .btn:is([data-state="starting"],[aria-busy="true"])']) {
     assert.equal(RULES.some((r) => r.sel === gone), false, `${gone} moved to the library`);
   }
-  // The pill: 40px, fully round, the body size; padding has three named steps (D6).
+  // The pill: 40px, fully round, the body size; one padding (16px, 8px gap), no other step.
   const pill = lib('.btn-pill');
   for (const d of ['height:var(--h-lg)', 'padding:0 16px', 'gap:8px', 'border-radius:var(--r-pill)', 'font-size:var(--fs-body)']) assert.match(pill, new RegExp(`(?:^|;)${d.replace(/[()]/g, '\\$&')};`), d);
-  assert.match(lib('.btn-pill-snug'), /^padding:0 14px;gap:6px;?$/);
-  assert.match(lib('.btn-pill-wide'), /^padding:0 20px;gap:8px;?$/);
+  for (const gone of ['.btn-pill-snug', '.btn-pill-wide', '.btn-on-amber']) assert.equal(LIB.some((r) => r.sel.includes(gone)), false, `${gone}: one pill, no page tone`);
   assert.match(lib('.btn-pill.btn-icon'), /^width:40px;?$/);
-  assert.ok(libAt('.btn-pill') > libAt('.btn-lg') && libAt('.btn-pill-wide') < libAt('.btn-icon') && libAt('.btn-pill.btn-icon') > libAt('.btn-icon'), 'after .btn-lg, before .btn-icon; the icon square after it');
+  assert.ok(libAt('.btn-pill') > libAt('.btn-lg') && libAt('.btn-pill') < libAt('.btn-icon') && libAt('.btn-pill.btn-icon') > libAt('.btn-icon'), 'after .btn-lg, before .btn-icon; the icon square after it');
   // The tones: no border, weight 600; the soft grey and the accent. A ready accent is .btn-primary too: .btn-accent comes after it.
   assert.match(lib('.btn-soft,.btn-accent'), /^border:0;font-weight:600;?$/);
   assert.match(lib('.btn-soft'), /^background:var\(--cwg-fill\);color:var\(--ink\);?$/);
@@ -515,7 +514,7 @@ test('css: a button that cannot be pressed keeps its look under the pointer: no 
   ];
   const hovers = LIB.filter((r) => r.media === '' && /^\.btn[\w-]*:hover/.test(r.sel) && !r.sel.includes('.confirm-modal'));
   assert.deepEqual(hovers.map((r) => r.sel), ['.btn:hover:not(:disabled)', '.btn-primary:hover:not(:disabled)', '.btn-quiet:hover:not(:disabled)',
-    '.btn-danger:hover:not(:disabled)', '.btn-on-amber:hover:not(:disabled)', '.btn-soft:hover:not(:disabled)', '.btn-accent:hover:not(:disabled)']);
+    '.btn-danger:hover:not(:disabled)', '.btn-soft:hover:not(:disabled)', '.btn-accent:hover:not(:disabled)']);
   const lost = [];
   for (const h of hovers) {
     for (const look of LOOKS) {

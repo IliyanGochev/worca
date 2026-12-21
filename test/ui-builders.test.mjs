@@ -70,12 +70,12 @@ test('makeButton: danger is the red text of a quiet button, and only of that', (
   assert.throws(() => makeButton(doc, { label: 'x', hook: 'is-danger' }), /library class/);
 });
 
-test('makeButton: a pill step carries the pill; shape may be a list', () => {
+test('makeButton: shape may be a list; a pill has no padding step', () => {
   const cls = (shape) => makeButton(doc, { label: 'x', shape }).className.split(' ');
-  assert.deepEqual(cls('pill-snug'), ['btn', 'btn-pill', 'btn-pill-snug']);
-  assert.deepEqual(cls(['pill', 'pill-wide']), ['btn', 'btn-pill', 'btn-pill-wide']);
+  assert.deepEqual(cls('pill'), ['btn', 'btn-pill']);
   assert.deepEqual(cls(['pill', 'icon']), ['btn', 'btn-pill', 'btn-icon']);
-  assert.throws(() => cls(['pill-snug', 'pill-wide']), RangeError);
+  assert.throws(() => cls('pill-snug'), RangeError);
+  assert.throws(() => cls('pill-wide'), RangeError);
 });
 
 test('makeButton: a pill replaces the size', () => {

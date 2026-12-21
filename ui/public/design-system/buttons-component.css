@@ -18,11 +18,8 @@
 :is(.chat-home-preset,.ask-card-open-np,.rd-prs-link) > .run-ic{margin-inline-end:6px;vertical-align:middle;}
 .btn-sm{height:var(--h-sm);padding:0 10px;gap:5px;font-size:var(--fs-meta);}
 .btn-lg{height:var(--h-lg);padding:0 18px;gap:8px;font-size:var(--fs-body);}
-/* The pill: 40px and fully round, instead of a size. Its padding has named steps: 16px (base), .btn-pill-snug 14px with a
-   6px gap, .btn-pill-wide 20px. Put it on a .btn with no .btn-sm / .btn-lg. */
+/* The pill: 40px and fully round, 16px sides, instead of a size. Put it on a .btn with no .btn-sm / .btn-lg. */
 .btn-pill{height:var(--h-lg);padding:0 16px;gap:8px;border-radius:var(--r-pill);font-size:var(--fs-body);}
-.btn-pill-snug{padding:0 14px;gap:6px;}
-.btn-pill-wide{padding:0 20px;gap:8px;}
 .btn-icon{width:32px;padding:0;}
 .btn-sm.btn-icon{width:28px;}
 .btn-lg.btn-icon{width:40px;}
@@ -35,15 +32,13 @@
 /* --red-ink-strong, not --red-ink: --red-ink on --red-bg is 3.9:1; the hover also deepens the text to stay over 4.5:1. */
 .btn-danger{background:var(--red-bg);border-color:transparent;color:var(--red-ink-strong);}
 .btn-danger:hover:not(:disabled){background-color:var(--danger-hover);color:color-mix(in srgb,var(--red-ink-strong) 80%,var(--ink));}
-/* States and a tone for the Schedules page. .btn-quiet.is-danger keeps its red on hover; .btn.is-picked is a picked
-   toggle (solid ink, like the primary, with the same --ink-hover); .btn-on-amber sits on an amber card: an amber ring, no
-   fill, and no fill on hover either. They follow .btn-quiet and .btn-danger, so equal specificity goes to them. */
+/* Two states. .btn-quiet.is-danger keeps its red on hover. .btn.is-picked is a button that holds a pick (Any day while a
+   day is picked): the house's pressed look, as a pressed filter chip (--field fill, an ink edge, ink text, 600). Solid
+   ink stays the primary's. They follow .btn-quiet and .btn-danger, so equal specificity goes to them. */
 .btn-quiet.is-danger{color:var(--red-ink-strong);}
 .btn-quiet.is-danger:hover:not(:disabled){color:var(--red-ink-strong);}
-.btn.is-picked{background:var(--ink);border-color:var(--ink);color:var(--on-ink);}
-.btn.is-picked:hover:not(:disabled){background-color:var(--ink-hover);}
-.btn-on-amber{border-color:var(--amber-ring);background:transparent;}
-.btn-on-amber:hover:not(:disabled){background-color:transparent;}
+.btn.is-picked{background:var(--field);border-color:var(--ink);color:var(--ink);font-weight:600;}
+.btn.is-picked:hover:not(:disabled){background-color:var(--field);border-color:var(--ink);}
 /* Two tones: the raised grey (.btn-soft) and the accent (.btn-accent, with .btn-primary beside it so toasts and the
    one-primary rule still see the main action). No border, weight 600. Held (aria-disabled, never disabled) and starting
    (data-state="starting" or aria-busy) are drawn on the two tones only, at (0,3,0) after every hover rule above, so

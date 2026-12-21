@@ -35,11 +35,11 @@ test('the page part carries the boards\' values in tokens', () => {
   has('.view[data-view="schedules"]', ['max-width:860px']);
   has('.sx-headline', ['font-size:var(--fs-display)', 'color:var(--ink)']);
   for (const gone of ['.sx-pill', '.sx-new', '.sx-pill svg']) assert.equal(RULES.some((r) => r.sel === gone), false, `${gone}: the pill is the library's .btn-pill`);
-  // The picked Any day is the library's `.btn.is-picked`; the need card's buttons are `.btn-on-amber` (4.4).
-  libHas('buttons-component.css', '.btn.is-picked', ['background:var(--ink)', 'color:var(--on-ink)']);
+  // The picked Any day is the library's `.btn.is-picked`: the house's pressed look, never solid ink. The need card's
+  // buttons are plain library pills: no tone of their own.
+  libHas('buttons-component.css', '.btn.is-picked', ['background:var(--field)', 'border-color:var(--ink)', 'color:var(--ink)', 'font-weight:600']);
   has('.sx-need', ['border:1px solid var(--amber-line)', 'border-radius:var(--r-lg)', 'background:var(--amber-wash)']);
   has('.sx-needs', ['color:var(--amber-ink-strong)']);
-  libHas('buttons-component.css', '.btn-on-amber', ['border-color:var(--amber-ring)', 'background:transparent']);
   for (const gone of ['.sx-day-btn[data-picked]', '.sx-need-acts > .btn:not(.btn-primary)', '.sx-danger', '.sx-chip', '.sx-chip:first-child', '.sx-cal-day']) assert.equal(RULES.some((r) => r.sel === gone), false, `${gone} is a library look now`);
   // The empty state is compact (2026-12-12): one 40px line per example, title and sub-line side by side.
   has('.sx-empty', ['gap:8px', 'padding:16px 20px']);

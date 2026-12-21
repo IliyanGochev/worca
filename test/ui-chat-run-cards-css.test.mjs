@@ -318,7 +318,7 @@ test('css: the actions are 40px pills at the card\'s foot (the result\'s row is 
   const after = '.chat-run-file:not([hidden]) ~ .chat-run-acts';
   has(body(after), 'margin-top:8px');
   assert.ok(RULES.findIndex((r) => r.sel === after) > RULES.findIndex((r) => r.sel === '.chat-run-acts'));
-  // The look is the library's pill and tones (.btn-pill-snug with .btn-soft or .btn-accent); the row keeps the flex ratios.
+  // The look is the library's pill and tones (.btn-pill with .btn-soft or .btn-accent); the row keeps the flex ratios.
   assert.equal(body('.chat-run-acts > .chat-run-act'), 'flex:1 1 0;min-width:0;');
   assert.equal(body('.chat-run-acts > .chat-run-act-main'), 'flex:1.35 1 0;');
   assert.deepEqual(RULES.filter((r) => r.sel.includes('[data-act="answer"]')).map((r) => r.sel), [], 'Answer is a plain accent pill');

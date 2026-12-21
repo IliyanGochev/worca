@@ -77,7 +77,7 @@ test('the part keeps layout only: the card\'s width, the title, the steps and th
   has('.sx-ns-warn', ['padding:10px 13px', 'border-radius:var(--r-sm)', 'background:var(--amber-wash)', 'border:1px solid var(--amber-line)']);
   has('.sx-ns-err', ['margin:0', 'color:var(--red-ink)']);
   has('.sx-ns-opt:has(> input:focus-visible)', ['outline:2px solid var(--ink)', 'outline-offset:2px']);
-  // Cancel is the library's .btn-pill-wide whole; Schedule is a plain primary pill: only the phone flex is the dialog's.
+  // Cancel is the library's .btn-pill whole; Schedule is a plain primary pill: only the phone flex is the dialog's.
   for (const gone of ['.sx-ns .sx-ns-cancel', '.sx-ns .sx-ns-ok']) assert.equal(RULES.some((r) => r.sel === gone && r.media === ''), false, `${gone} has no rule off the phone`);
   // 4.4: the looks that were local are gone from this part: task field, chips, days, text buttons, pills, regions, input sizes.
   assert.deepEqual(RULES.filter((r) => /sx-ns-(?:task|chip|day|more|change|tz-change|retry|pill)\b|#sx-ns|dlg-(?:head|body|foot)|sx-ns-(?:opt|branch) > input/.test(r.sel)
@@ -181,9 +181,9 @@ test('at 560 px and below the sheet fills the screen', () => {
 test('the dialog\'s markup wears the library classes (4.4), and keeps the old names only as hooks the tests and proofs query', () => {
   const src = readFileSync('ui/public/scheduled-runs/schedule-dialog.mjs', 'utf8');
   for (const piece of ["class: 'textarea textarea-lg sx-ns-task'", "class: 'filter-chip filter-chip-pill sx-ns-chip'", "class: 'filter-chip filter-chip-pill filter-chip-round sx-ns-day'",
-    "class: 'link-btn link-btn-ink link-btn-tall sx-ns-more'", "class: 'link-btn link-btn-ink link-btn-tall sx-ns-change'", "class: 'link-btn link-btn-ink link-btn-tall sx-ns-retry'",
+    "class: 'link-btn link-btn-quiet link-btn-tall sx-ns-more'", "class: 'link-btn link-btn-ink link-btn-tall sx-ns-change'", "class: 'link-btn link-btn-ink link-btn-tall sx-ns-retry'",
     "class: 'link-btn link-btn-ink link-btn-tall sx-ns-tz-change'", "class: 'input input-strong'", "class: 'card sx-ns dlg-sheet'", 'time-pill on-field sx-ns-pill', "mdaySel.classList.add('select-strong')"]) {
     assert.ok(src.includes(piece), piece);
   }
-  assert.ok(src.includes("class: 'btn btn-primary btn-pill btn-pill-wide sx-ns-ok'"));
+  assert.ok(src.includes("class: 'btn btn-primary btn-pill sx-ns-ok'"));
 });

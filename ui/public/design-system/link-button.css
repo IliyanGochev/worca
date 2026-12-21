@@ -6,6 +6,8 @@
    .link-btn-sm: 12px (a link beside small print). .link-btn-tall: a 40px touch target, 13px text, 4px side padding (the
    schedule dialog's text buttons). .link-btn-line: a 24px target, 13px text (Open run in a run line). */
 .link-btn-ink{color:var(--ink);}
+/* .link-btn-quiet: a secondary text button, as .btn-quiet is a secondary button: --ink-2, the text's own weight. */
+.link-btn-quiet{color:var(--ink-2);font-weight:inherit;}
 .link-btn-sm{font-size:var(--fs-meta);}
 .link-btn-tall{min-height:40px;padding:0 4px;font-size:var(--fs-body);}
 .link-btn-line{min-height:24px;font-size:var(--fs-body);}

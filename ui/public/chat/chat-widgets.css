@@ -97,7 +97,7 @@ button.chat-widget-more{padding-left:38px;}
 .chat-widget-row.is-child > .chat-widget-mark > .status-dot:not(.is-peach){width:18px;height:18px;}
 .chat-widget-row.is-child > .chat-widget-mark > .status-dot.has-sym > svg{width:18px;height:18px;}
 /* The buttons: one row of 40px pills at the card's foot (10px under the rows, or under a folded card's head), the main
-   one at the right in the accent, the second in the raised grey. Their look is the library's (.btn-pill-snug, .btn-soft,
+   one at the right in the accent, the second in the raised grey. Their look is the library's (.btn-pill, .btn-soft,
    .btn-accent: design-system/buttons-component.css, which also draws a held button grey and a pressed or starting one
    in the accent's tint, with three breathing dots); here is the row's layout only: the flex ratios. */
 .chat-widget-btns{display:flex;gap:6px;margin-top:10px;}

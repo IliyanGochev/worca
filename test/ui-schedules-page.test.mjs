@@ -372,7 +372,7 @@ test('Needs you: Run now, Cancel it, Reschedule; Dismiss resolves; every action 
     const btns = [...card.querySelectorAll('.sx-need-acts button')];
     assert.deepEqual(btns.map((b) => b.textContent), ['Run now', 'Cancel it', 'Reschedule']);
     assert.equal(btns[0].className, 'btn btn-pill btn-primary');
-    assert.equal(btns[1].className, 'btn btn-pill btn-on-amber');
+    assert.equal(btns[1].className, 'btn btn-pill');
     // Run now: the run-now verb, then the card's notice resolved, then the reload.
     let from = m.srv.calls.length;
     card.querySelector('[data-act="run"]').click();

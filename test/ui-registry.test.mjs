@@ -43,7 +43,7 @@ const designFiles = readdirSync(join(UP, 'design-system')).filter((f) => f.endsW
 /** The library class set of the registry's first step. It may grow; a class leaves it only when it left the CSS. */
 const STEP1_CLASSES = [
   'amber', 'badge', 'blue', 'btn', 'btn-accent', 'btn-block', 'btn-danger', 'btn-ic', 'btn-icon', 'btn-lg',
-  'btn-pill', 'btn-pill-snug', 'btn-pill-wide', 'btn-primary', 'btn-quiet', 'btn-sm', 'btn-soft', 'btn-spin',
+  'btn-pill', 'btn-primary', 'btn-quiet', 'btn-sm', 'btn-soft', 'btn-spin',
   'btn-split', 'btn-split-menu', 'ca-body', 'ca-detail', 'ca-ic', 'ca-title', 'card', 'card-alert', 'card-head',
   'check-row', 'chip', 'copy-btn', 'copy-btn-action', 'copy-btn-msg', 'copy-btn-text', 'copy-btn-words',
   'disclosure', 'dlg', 'dlg-body', 'dlg-foot', 'dlg-head', 'done', 'drow', 'drow-control', 'drow-help', 'drow-label',

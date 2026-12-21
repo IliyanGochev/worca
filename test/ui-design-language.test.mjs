@@ -107,7 +107,7 @@ test('--r-pill only on the switch track, the run status line (.rl-) and the chat
   assert.deepEqual(uses('widget').map((r) => r.sel).filter((sel) => !WIDGET_CORNER.includes(sel)), [], '--r-widget on the cards beside a chat only');
   for (const sel of WIDGET_CORNER) assert.ok(uses('widget').some((r) => r.sel === sel), `${sel} has the large corner`);
   for (const sel of PILL_SELECTORS) assert.ok(uses('pill').some((r) => r.sel === sel), `${sel} is a pill`);
-  assert.equal(PILL_SELECTORS.some((sel) => ['.btn', '.btn-pill-snug', '.btn-soft'].includes(sel)), false, 'by exact selector: only the one pill class');
+  assert.equal(PILL_SELECTORS.some((sel) => ['.btn', '.btn-soft', '.btn-accent'].includes(sel)), false, 'by exact selector: only the one pill class');
   assert.deepEqual(['.rl-track', '.rl[data-tone="x"] .rl-ink', '.rl-cell.is-now', '.rl .bar', '.rl-x .bar', '.btn:not(.rl-x)',
     '.card:has(.rl-pill)', '.chip:is(.rl-a, .x)', '.mk-tile[data-x=".rl-a"]'].map(rlPart), [true, true, true, false, false, false, false,
     false, false]);
