@@ -1527,6 +1527,8 @@ Routing uses the hash only, so the query survives navigation.
 - **Token dock.** Sliders for `--r-xs`, `--r-sm`, `--r-md`, `--r-lg`, `--h-sm`, `--h-md` and `--h-lg` try a change on the live page.
   Values go to the root element's inline style and are never stored; a reload or Reset removes them. Copy puts a
   `:root{…}` block with only the changed tokens on the clipboard, to paste into `shell/self-hosted.css`.
+  The button in its header collapses it to one line, which still says how many tokens are changed; the browser
+  remembers a collapsed dock across reloads (only that choice, never a token value).
 
 **Known gaps.** The jig and `/kit` read `/style.css`, so the extension sidebar's own stylesheet
 (`extension/src/sidebar/sidebar.css`) is outside both. A fullscreen element (a fullscreen artifact) sits in the browser's top layer

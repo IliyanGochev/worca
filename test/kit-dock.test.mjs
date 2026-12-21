@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { createDock, TOKENS, HIDDEN } from '../tools/kit/dock.mjs';
+import { createDock, TOKENS, HIDDEN, COLLAPSED_KEY } from '../tools/kit/dock.mjs';
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-function page({ clipboard } = {}) {
-  const dom = new JSDOM('<body><button id="app">app</button></body>', { pretendToBeVisual: true });
+function page({ clipboard, url, stored } = {}) {
+  const dom = new JSDOM('<body><button id="app">app</button></body>', { pretendToBeVisual: true, ...(url ? { url } : {}) });
+  if (stored) dom.window.localStorage.setItem(COLLAPSED_KEY, stored);
   const win = dom.window;
   win.document.documentElement.style.setProperty('--h-md', '33px'); // an inline value the dock did not set
   const copied = [];
@@ -130,4 +131,36 @@ test('destroy removes the host, the listeners and what the dock set on the root'
   win.document.addEventListener('click', () => seen.push(1), true);
   win.document.getElementById('app').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
   assert.equal(seen.length, 1);
+});
+
+test('the header collapses the dock and opens it again, remembers it, and counts changed tokens while collapsed', () => {
+  const { dock, shadow, press, move, win } = page({ url: 'http://x/' });
+  const panel = shadow.querySelector('.dock');
+  const toggle = shadow.querySelector('button[data-action="toggle"]');
+  assert.equal(dock.isCollapsed(), false);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  move('--r-md', 14);
+  press('toggle');
+  assert.equal(dock.isCollapsed(), true);
+  assert.ok(panel.classList.contains('collapsed'));
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(shadow.querySelector('h2').textContent, 'tokens · 1 changed', 'a collapsed dock still says a change is in force');
+  assert.equal(win.localStorage.getItem(COLLAPSED_KEY), '1');
+  press('reset');
+  assert.equal(shadow.querySelector('h2').textContent, 'tokens');
+  press('toggle');
+  assert.equal(dock.isCollapsed(), false);
+  assert.equal(win.localStorage.getItem(COLLAPSED_KEY), null);
+  dock.destroy();
+});
+
+test('a dock remembered as collapsed opens collapsed; no storage means open', () => {
+  const a = page({ url: 'http://x/', stored: '1' });
+  assert.equal(a.dock.isCollapsed(), true);
+  a.dock.destroy();
+  const b = page();
+  assert.equal(b.dock.isCollapsed(), false);
+  b.press('toggle');
+  assert.equal(b.dock.isCollapsed(), true, 'works without storage');
+  b.dock.destroy();
 });
