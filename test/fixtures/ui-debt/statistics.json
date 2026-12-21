@@ -1,0 +1,9 @@
+{
+ "ui/public/statistics/stat-charts.css": {
+  ".cr-pick-row": ["background", "border", "border-radius", "color", "font", "padding"],
+  ".cr-pick-row:focus-visible": ["background"],
+  ".cr-pick-row:hover": ["background"],
+  ".cr-pick-row[aria-selected=\"true\"]": ["background"],
+  ".stat-tile": ["padding"]
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "ui/public/feature-flags/labs-flags.css": {
+  ".badge.flag-stage-beta": ["background", "color"],
+  ".badge.flag-stage-experimental": ["background", "color"],
+  ".badge.team": ["background", "color"],
+  ".flag-chip": ["background", "color", "height", "padding", "text-decoration"],
+  ".flag-chip-beta": ["background", "color"],
+  ".flag-chip:focus-visible": ["outline", "outline-offset"],
+  ".nav button > span.flag-chip": ["line-height"]
+ }
+}

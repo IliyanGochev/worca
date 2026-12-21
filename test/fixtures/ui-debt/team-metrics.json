@@ -1,0 +1,25 @@
+{
+ "ui/public/team-metrics/team-metrics.css": {
+  ".chart-card .card-head .select-sm": ["font-size", "line-height", "padding-left", "padding-right"],
+  ".mv-broker-pill": ["text-decoration"],
+  ".mv-broker-pill:hover": ["text-decoration"],
+  ".radio-card.disabled": ["opacity"],
+  ".tl-crumb": ["background", "border", "border-radius", "color", "font", "font-weight", "padding"],
+  ".tl-crumb:hover": ["background", "color"],
+  ".tl-hcell": ["background", "border", "border-left", "color", "font", "font-size", "padding"],
+  ".tl-hcell:hover": ["background", "color"],
+  ".tl-hit": ["background", "border", "padding"],
+  ".tl-hit:focus-visible": ["border-radius", "outline", "outline-offset"],
+  ".tl-pill": ["background", "border-radius", "color", "font-size", "font-weight", "padding"],
+  ".tl-tile": ["border", "color", "font"],
+  ".tl-week": ["color", "font-weight", "padding-left"],
+  ".tm-empty .hint": ["color"],
+  ".tm-refresh.busy": ["color"],
+  ".tm-refresh.busy::after": ["border", "border-radius", "border-top-color", "height"],
+  ".tm-route-list li.failed": ["color"],
+  ".tm-run-tbl .badge.red": ["color"],
+  ".wiz-row.off": ["opacity"],
+  "button.tl-tile:hover": ["border-color"],
+  "button.tl-tile[aria-pressed=\"true\"]": ["border-color"]
+ }
+}

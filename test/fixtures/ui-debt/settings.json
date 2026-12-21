@@ -1,0 +1,36 @@
+{
+ "ui/public/settings/agent-memory.css": {
+  ".mem-editor .mem-text": ["min-height"]
+ },
+ "ui/public/settings/info-tooltips.css": {
+  ".extra-pill": ["background", "border", "border-radius", "color", "font-size", "font-weight", "padding"],
+  ".extra-pill-x": ["background", "border", "border-radius", "color", "font-family", "font-size", "line-height", "padding"],
+  ".extra-pill-x:hover": ["background", "color"],
+  ".mention-item": ["background", "border", "border-radius", "color", "font-family", "font-size", "font-weight", "padding"],
+  ".mention-item.sel": ["background", "color"],
+  ".mention-item:hover": ["background"],
+  ".settings-tabs .tab > svg": ["color", "height"],
+  ".settings-tabs .tab:is(:hover,.on) > svg": ["color"],
+  ".ta-hl > textarea.textarea": ["background", "color"],
+  ".ta-hl > textarea.textarea::selection": ["background"],
+  ".ta-hl > textarea.textarea:focus": ["background", "color"],
+  "[data-view=\"settings\"] > .settings-tabs": ["background", "box-shadow", "padding", "padding-top"],
+  "[data-view=\"settings\"] > .settings-tabs .tab": ["padding"],
+  "[data-view=\"settings\"] > .settings-tabs .tab:is(.on,.active,[aria-selected=\"true\"])::after": ["height"],
+  "[data-view=\"settings\"] > .settings-tabs::after": ["background", "color", "font", "opacity", "padding-right"],
+  "[data-view=\"settings\"] > .settings-tabs::before": ["background", "color", "font", "opacity", "padding-left"],
+  "[data-view=\"settings\"] > .settings-tabs[data-more~=\"left\"]::before": ["opacity"],
+  "[data-view=\"settings\"] > .settings-tabs[data-more~=\"right\"]::after": ["opacity"]
+ },
+ "ui/public/settings/secret-vault.css": {
+  "#secret-vault-card .badge.amber.sv-badge": ["color"]
+ },
+ "ui/public/settings/settings-cards.css": {
+  ".cred-chip": ["border-radius", "font-size", "font-weight", "padding"],
+  ".cred-chip.tone-blue": ["background", "color"],
+  ".cred-chip.tone-green": ["background", "color"],
+  ".cred-chip.tone-red": ["background", "color"],
+  ".cred-chip.tone-slate": ["background", "color"],
+  ":is(.view[data-view=\"models\"] .mdl-panel > .card, .mv-pv-card, .cx-row, .mdl-row).is-found": ["box-shadow"]
+ }
+}

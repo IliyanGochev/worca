@@ -1,0 +1,27 @@
+{
+ "ui/public/new-run/advanced-disclosure.css": {
+  ".step-config select": ["background", "border-color", "border-radius", "font-size", "padding"],
+  ".step-config select:disabled": ["opacity"]
+ },
+ "ui/public/new-run/field-rows.css": {
+  ".field-compact .hint": ["font-size"],
+  ".field-compact .input": ["font-size"],
+  ".field-compact .select": ["font-size", "padding-right"],
+  ".wf-engine-hints .hint": ["font-size"]
+ },
+ "ui/public/new-run/pipeline-config.css": {
+  ".agent-origin": ["color", "font-size"],
+  ".agent-row-body .select": ["background", "border-color", "border-radius", "font-size", "padding"],
+  ".agent-row-body input:disabled": ["opacity"],
+  ".agent-row-body select:disabled": ["opacity"],
+  ".agent-row-head": ["background", "border", "color", "font-family", "font-size", "padding"],
+  ".agent-row-head:focus-visible": ["outline", "outline-offset"],
+  ".agent-row-head:hover": ["background"]
+ },
+ "ui/public/new-run/target-branches.css": {
+  ".bt-row select[disabled]": ["opacity"],
+  ".field-compact .bt-row .select": ["font-family", "font-size"],
+  ".ws-members .chip": ["background", "border", "border-radius", "color", "font-size", "font-weight", "padding"],
+  ".ws-members .chip.missing": ["background", "border-color", "color"]
+ }
+}

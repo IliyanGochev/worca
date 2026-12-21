@@ -1,0 +1,18 @@
+{
+ "ui/public/team-policy/team-policy.css": {
+  ".mcp-runs-row.is-problem .hint": ["color"],
+  ".person-chip": ["background", "border", "border-radius", "color", "font-size", "font-weight", "padding"],
+  ".team-chip": ["background", "border-radius", "color", "font-size", "font-weight", "padding"],
+  ".team-readout-row .badge.blue": ["font-family", "font-weight", "letter-spacing", "text-transform"],
+  ".tp-cat-field .input": ["border-radius", "font-size", "padding"],
+  ".tp-chip": ["padding-block", "padding-right"],
+  ".tp-edit-row .input": ["background", "border-color", "border-radius", "font-size", "padding"],
+  ".tp-edit-row .seg button:disabled": ["opacity"],
+  ".tp-edit-row .select": ["background", "border-color", "border-radius", "font-size", "padding", "padding-right"],
+  ".tp-editor > .tp-edit-tabs": ["padding"],
+  ".tp-head-status .linkish": ["font-size"],
+  ".tp-onbreach .select": ["border-radius", "font-size", "padding"],
+  ".tp-tab-badge": ["background", "color", "padding"],
+  ".tp-tab.active .tp-tab-badge": ["background", "color"]
+ }
+}

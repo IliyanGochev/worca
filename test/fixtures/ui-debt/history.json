@@ -1,0 +1,102 @@
+{
+ "ui/public/history/comment-composer.css": {
+  ".hd-cmt-input": ["background", "border", "color", "font", "min-height", "padding"],
+  ".hd-cmt-input::placeholder": ["color"],
+  ".hd-cmt-input:focus": ["outline"],
+  ".md-tab:disabled": ["opacity"]
+ },
+ "ui/public/history/end-diff.css": {
+  ".hd-cmt-add": ["background", "border", "border-radius", "color", "font", "height", "line-height", "padding"],
+  ".hd-cmt-add:focus-visible": ["outline", "outline-offset"],
+  ".hd-cmt-badge": ["background", "border-radius", "color", "font", "padding"],
+  ".hd-diff-list .hint": ["color"],
+  ".hd-diff-pane .hint": ["color"],
+  ".hd-tree .hint": ["color"],
+  ".hd-tree-dir": ["background", "border", "border-radius", "color", "font", "padding-block", "padding-inline-end", "padding-inline-start"],
+  ".hd-tree-dir:focus-visible": ["outline", "outline-offset"],
+  ".hd-tree-dir:hover": ["background"],
+  ".hd-tree-file": ["background", "border", "border-radius", "color", "font", "padding-block", "padding-inline-end", "padding-inline-start"],
+  ".hd-tree-file.active": ["background"],
+  ".hd-tree-file:focus-visible": ["outline", "outline-offset"],
+  ".hd-tree-file:hover": ["background"]
+ },
+ "ui/public/history/history-detail-agents.css": {
+  ".hd-cl-chip": ["border-radius", "font-size", "font-weight", "height"],
+  ".hd-cl-chip.ans": ["background", "color"],
+  ".hd-cl-chip.ask": ["background", "color"]
+ },
+ "ui/public/history/history-detail-diff-comments.css": {
+  ".hd-cmt-btn": ["background", "border", "border-radius", "color", "font", "height", "line-height", "padding"],
+  ".hd-cmt-btn.hd-cmt-reply": ["background", "border", "border-radius", "color", "height", "line-height", "padding"],
+  ".hd-cmt-btn.hd-cmt-reply:hover": ["border-color", "color"],
+  ".hd-cmt-btn:disabled": ["opacity"],
+  ".hd-cmt-btn:focus-visible": ["outline", "outline-offset"],
+  ".hd-cmt-btn:hover": ["background", "color"],
+  ".hd-cmt-save": ["background", "border-radius", "color", "font-weight", "height", "line-height", "padding"],
+  ".hd-cmt-save:hover": ["background", "box-shadow", "color"]
+ },
+ "ui/public/history/history-detail-diff-tab.css": {
+  ".hd-diff-body.hint": ["color", "padding"],
+  ".hd-dl-more-btn": ["background", "border", "color", "font", "padding"],
+  ".hd-dl-more-btn:focus-visible": ["border-radius", "outline", "outline-offset"],
+  ".hd-dl-more-btn:hover": ["text-decoration"]
+ },
+ "ui/public/history/history-detail-meta.css": {
+  "#run-form[data-work-mode=\"none\"] .btn-split > .btn:first-child": ["border-radius"],
+  ".cost-bd-btn": ["all", "border-bottom", "font"],
+  ".cost-bd-btn:focus-visible": ["border-radius", "outline", "outline-offset"],
+  ".fc-skip": ["background", "color", "font-size", "font-weight", "padding"],
+  ".fc-skip.fc-fail": ["background", "color"],
+  ".hd-branch-copy": ["font-family"],
+  ".hd-tab-badge": ["background", "border-radius", "color", "font", "padding"],
+  ".hd-tab.active .hd-tab-badge": ["background", "color"],
+  ".kind-chip": ["height", "padding"],
+  ".kind-chip.kind-folder": ["background", "color"],
+  ".kind-chip.kind-git": ["background", "color"],
+  ".kind-chip.kind-none": ["background", "color"],
+  ".kind-chip.kind-ws": ["background", "color"],
+  ".pd-tab-badge": ["background", "border-radius", "color", "font", "padding"],
+  ".pd-tab.active .pd-tab-badge": ["background", "color"]
+ },
+ "ui/public/history/history-detail-overview.css": {
+  ".hd-ov-chip": ["border-radius", "font", "padding"],
+  ".hd-ov-chip.clean": ["background", "color"],
+  ".hd-ov-chip.st-done": ["background", "color"],
+  ".hd-ov-chip.st-error": ["background", "color"],
+  ".hd-ov-chip.st-paused": ["background", "color"],
+  ".hd-ov-chip.st-stopped": ["background", "color"],
+  ".hd-ov-chip.warn": ["background", "color"]
+ },
+ "ui/public/history/history-detail-pr.css": {
+  ".hd-archive:focus-visible": ["outline", "outline-offset"],
+  ".hd-back:focus-visible": ["outline", "outline-offset"],
+  ".hd-base-pill.tone-amber::before": ["background"],
+  ".hd-base-pill.tone-blue::before": ["background"],
+  ".hd-base-pill.tone-green::before": ["background"],
+  ".hd-base-pill.tone-red::before": ["background"],
+  ".hd-base-pill::before": ["background", "border-radius", "height"],
+  ".hd-report:focus-visible": ["outline", "outline-offset"],
+  ".pd-back:focus-visible": ["outline", "outline-offset"],
+  ".pd-history:focus-visible": ["outline", "outline-offset"],
+  ".pd-new:focus-visible": ["outline", "outline-offset"],
+  ".proj-open:focus-visible": ["outline", "outline-offset"],
+  ".publish-repo .select": ["background", "font-size", "padding"],
+  ".shipit-cancel:focus-visible": ["outline", "outline-offset"],
+  ".shipit-desc-input": ["font-size", "min-height"],
+  ".shipit-desc-input::placeholder": ["color"],
+  ".shipit-desc-input[readonly]": ["opacity"],
+  ".shipit-into select:disabled": ["opacity"],
+  ".shipit-remotes .select": ["font-size", "padding"],
+  ".shipit-remotes select:disabled": ["opacity"],
+  ".shipit-repo-branch .select": ["background", "border-color", "border-radius", "color", "font", "padding"],
+  ".shipit-repo-branch .select:focus": ["border-color"],
+  ".shipit-repo-branch select:disabled": ["opacity"],
+  ".shipit-repo-remotes .select": ["font-size", "padding"],
+  ".shipit-repo-remotes select:disabled": ["opacity"]
+ },
+ "ui/public/history/release-row.css": {
+  ".release-row-edit": ["background", "border", "color", "font", "padding"],
+  ".release-row-edit:focus-visible": ["border-radius", "outline", "outline-offset"],
+  ".release-row-input": ["background", "border", "border-radius", "color", "font-family", "font-size", "padding"]
+ }
+}

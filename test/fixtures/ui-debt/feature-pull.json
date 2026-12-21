@@ -1,0 +1,13 @@
+{
+ "ui/public/feature-pull/feature-pull.css": {
+  ".feature-pick-row input[type=\"checkbox\"]:focus-visible": ["outline", "outline-offset"],
+  ".fp-chat-btn": ["background", "border", "border-radius", "color", "height", "padding"],
+  ".fp-chat-btn:focus-visible": ["outline", "outline-offset"],
+  ".fp-chat-btn:hover": ["background", "color"],
+  ".mention-item[aria-disabled=\"true\"]": ["color"],
+  ".mention-item[aria-disabled=\"true\"]:hover": ["background"],
+  ".sent-feature-head": ["background", "border", "border-radius", "color", "font", "padding"],
+  ".sent-feature-head:focus-visible": ["outline", "outline-offset"],
+  ".sent-feature-head:hover": ["background"]
+ }
+}

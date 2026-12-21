@@ -1,0 +1,75 @@
+{
+ "ui/public/marketplace/installed-plugin.css": {
+  ".mk-upd-top .pl-needs-git": ["color"],
+  ".mk-upd>.mk-disc": ["background", "border", "border-radius", "border-top", "color", "font", "font-weight", "min-height", "padding"],
+  ".mk-upd>.mk-disc .mk-mono": ["color", "font-weight"],
+  ".mk-upd>.mk-disc:focus-visible": ["outline", "outline-offset"],
+  ".mk-upd>.mk-disc:hover": ["background"]
+ },
+ "ui/public/marketplace/installed-tab.css": {
+  "button.mk-name": ["background", "border", "color", "font", "font-size", "font-weight", "padding"],
+  "button.mk-name:focus-visible": ["border-radius", "outline", "outline-offset"],
+  "button.mk-name:hover": ["text-decoration"]
+ },
+ "ui/public/marketplace/marketplace-ticket.css": {
+  ".mk-tu .btn": ["min-height"],
+  ".mk-tu-chip": ["color", "font-weight", "min-height", "padding"],
+  ".mk-tu-move": ["background", "border", "border-radius", "color", "font", "min-height", "padding"],
+  ".mk-tu-move:focus-visible": ["outline", "outline-offset"],
+  ".mk-tu-move:hover": ["border-color"],
+  ".mk-tu-pop .btn": ["min-height"],
+  ".mk-tu-project": ["min-height"],
+  ".mk-tu-remove": ["min-height"],
+  ".mk-tu-remove:focus-visible": ["outline", "outline-offset"],
+  ".mk-tu-search": ["min-height"],
+  ".mk-tu-x": ["background", "border", "border-radius", "color", "height", "padding"],
+  ".mk-tu-x:focus-visible": ["outline", "outline-offset"],
+  ".mk-tu-x:hover": ["background", "color"]
+ },
+ "ui/public/marketplace/marketplaces-tab.css": {
+  ".mk-add-field .input": ["font-family"],
+  ".mk-mkt-health > .mk-chip": ["height", "line-height", "min-height", "padding-block"],
+  ".mk-mkt-url > .mk-chip": ["height", "line-height", "min-height", "padding-block"],
+  ".mk-mkt-url > .mk-mono": ["color"],
+  ".mk-phase .mk-mono": ["color", "font-size"]
+ },
+ "ui/public/marketplace/plugin-icons.css": {
+  ".badge.mk-chip-bad": ["background", "color"],
+  ".badge.mk-chip-built": ["background", "color"],
+  ".badge.mk-chip-n": ["background", "color"],
+  ".badge.mk-chip-off": ["background", "color"],
+  ".badge.mk-chip-ok": ["background", "color"],
+  ".badge.mk-chip-upd": ["background", "color"],
+  ".badge.mk-chip-warn": ["background", "color"],
+  ".mk-dialog .btn-danger": ["background", "color"],
+  ".mk-dialog .btn-danger:hover:not(:disabled)": ["background-color", "color"],
+  ".mk-empty-add > .btn[aria-busy=\"true\"]": ["opacity"],
+  ".mk-facet": ["background", "border", "border-radius", "color", "font", "min-height", "padding"],
+  ".mk-facet:focus-visible": ["outline", "outline-offset"],
+  ".mk-facet:hover": ["background", "color"],
+  ".mk-facet[aria-pressed=\"true\"]": ["background", "color"],
+  ".mk-search .input": ["padding-left", "padding-right"],
+  ".mk-tabs": ["padding-top"],
+  ".mk-tile": ["background", "border", "border-radius", "color", "font", "padding"],
+  ".mk-tile:focus-visible": ["outline", "outline-offset"],
+  ".mk-tile:hover": ["border-color"],
+  ".wfv-menu-item.is-danger": ["color"],
+  "a.badge.mk-health": ["text-decoration"],
+  "a.badge.mk-health:focus-visible": ["outline", "outline-offset"],
+  "a.badge.mk-health:hover": ["text-decoration"],
+  "a.tab.mk-tab": ["text-decoration"]
+ },
+ "ui/public/marketplace/plugin-provenance.css": {
+  ".src-badge": ["background", "border-radius", "font-size", "padding"]
+ },
+ "ui/public/marketplace/plugin-sheet.css": {
+  ".mk-mono": ["font-family"],
+  ".mk-secret > .input": ["padding-left"],
+  ".mk-secret-dots": ["color"],
+  ".mk-src .pl-needs-git": ["color"]
+ },
+ "ui/public/marketplace/plugins-view.css": {
+  ".pl-consent-src .pl-needs-git": ["font-family"],
+  ".pl-uptodate .hint": ["font-size"]
+ }
+}

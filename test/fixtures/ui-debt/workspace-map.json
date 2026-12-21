@@ -1,0 +1,26 @@
+{
+ "ui/public/workspace-map/create-wizard.css": {
+  ".opt-row.wiz-import-row[data-status=\"problem\"]": ["opacity"],
+  ".wiz-import-paste": ["font-family", "font-size", "min-height"],
+  ".wiz-import-paste::placeholder": ["color"],
+  ".wiz-proj": ["border-radius", "color", "font-size", "padding"],
+  ".wiz-proj.missing": ["color"],
+  ".wiz-proj:hover": ["background"]
+ },
+ "ui/public/workspace-map/workspace-pages.css": {
+  ".wiz-proj.opt-row .opt-sub": ["color"],
+  ".wm-add-form .input": ["font-size", "padding"],
+  ".wm-add-form .select": ["font-size", "padding"],
+  ".wm-chip": ["background", "border", "border-radius", "color", "font", "font-size", "padding"],
+  ".wm-chip.is-active": ["background", "border-color"],
+  ".wm-chip:focus-visible": ["outline", "outline-offset"],
+  ".wm-chip:hover": ["border-color"],
+  ".wm-filters .select": ["font-size", "padding"],
+  ".wm-row.is-rejected .badge": ["opacity"],
+  "button.wd-member:focus-visible": ["outline", "outline-offset"]
+ },
+ "ui/public/workspace-map/workspaces-shell.css": {
+  "button.pd-ov-card": ["color", "font"],
+  "button.pd-ov-card:hover": ["border-color"]
+ }
+}

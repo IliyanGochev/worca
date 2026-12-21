@@ -1,0 +1,38 @@
+{
+ "ui/public/projects/add-project.css": {
+  ".pad-chip": ["background", "border-radius", "color", "font-size", "font-weight", "height", "padding"],
+  ".pad-chip.warn": ["background", "color"]
+ },
+ "ui/public/projects/confirm-add.css": {
+  ".pal-chip": ["background", "border", "border-radius", "font-size", "padding", "text-transform"],
+  ".pal-chip.off": ["opacity", "text-decoration"],
+  ".results-chip": ["background", "border", "border-radius", "font-size", "padding"],
+  ".results-overview-btn": ["background", "border", "border-radius", "font-size", "padding"],
+  ".results-overview-btn:disabled": ["opacity"]
+ },
+ "ui/public/projects/folder-browser.css": {
+  ".folder-list .folder-item": ["background", "border", "color", "font-family", "font-size", "padding"],
+  ".folder-list .folder-item:hover": ["background"]
+ },
+ "ui/public/projects/project-settings.css": {
+  ".card.house-brief": ["border-radius"],
+  ".house-brief .btn": ["border-radius"],
+  ".house-brief .hb-pin-input": ["border", "border-radius", "font-size", "padding"],
+  ".rs-row .seg button:disabled": ["opacity"]
+ },
+ "ui/public/projects/projects-management.css": {
+  ".proj-sync .ps-btn": ["border-color", "color"],
+  ".proj-sync .ps-btn.busy:disabled": ["opacity"],
+  ".proj-sync .ps-btn:hover:not(:disabled)": ["border-color"],
+  ".ps-pill": ["background", "color", "font-variant-numeric", "padding"],
+  ".tone-amber > .ps-status .ps-pill": ["background", "color"],
+  ".tone-blue > .ps-status .ps-pill": ["background", "color"],
+  ".tone-ok > .ps-status .ps-pill": ["background", "color"],
+  ".tone-peach > .ps-status .ps-pill": ["background", "color"]
+ },
+ "ui/public/projects/readiness.css": {
+  ".rp-chk.sev-critical .issue-sev": ["color"],
+  ".rp-chk.sev-minor .issue-sev": ["color"],
+  ".rp-chk.sev-suggestion .issue-sev": ["color"]
+ }
+}

@@ -1,0 +1,46 @@
+{
+ "ui/public/shell/account-corner.css": {
+  ".acct": ["background", "border", "border-radius", "color", "font-family", "height", "padding"],
+  ".acct:focus-visible": ["outline", "outline-offset"],
+  ".acct:hover": ["background"],
+  ".acct[aria-expanded=\"true\"]": ["background"],
+  ".lv-opt": ["background", "border", "border-radius", "color", "font-family", "padding"],
+  ".lv-opt[aria-checked=\"true\"]": ["color"],
+  ".mc-free": ["border-radius", "border-top", "height", "padding"],
+  ".mc-free:first-child": ["border-top", "padding-top"],
+  ".mc-free:hover": ["background"],
+  ".mi": ["font"],
+  ".mi[aria-current=\"page\"]": ["font-weight"],
+  ".mi[aria-disabled=\"true\"]": ["color"],
+  ".mi[aria-expanded=\"true\"]": ["background"],
+  ".sidebar.collapsed .acct": ["padding"],
+  ".theme-ic": ["background", "border", "border-radius", "color", "height", "padding"],
+  ".theme-ic.on": ["background", "box-shadow", "color"],
+  ".theme-ic:focus-visible": ["outline", "outline-offset"],
+  ".theme-ic:hover": ["color"]
+ },
+ "ui/public/shell/collapsible-sidebar.css": {
+  ".sidebar.collapsed .brand .side-mock-pill": ["font-size", "letter-spacing", "line-height", "padding"],
+  ".sidebar.collapsed .gs-pill-host > button": ["height", "padding"],
+  ".sidebar.collapsed .nav > button": ["height", "padding"]
+ },
+ "ui/public/shell/responsive-nav.css": {
+  ".topnav-act": ["padding"]
+ },
+ "ui/public/shell/sidebar.css": {
+  ".nav button": ["background", "border", "border-radius", "color", "font-family", "font-size", "font-weight", "height", "line-height", "padding"],
+  ".nav button.active": ["background", "color"],
+  ".nav button:focus-visible": ["outline", "outline-offset"],
+  ".nav button:hover": ["background", "color"]
+ },
+ "ui/public/shell/top-bar.css": {
+  ".activity-pill": ["background", "border-radius", "color", "font", "height", "padding"],
+  ".activity-pill[data-tone=\"need\"]": ["background", "color"],
+  ".topnav-act:has(> .topnav-badge:not([hidden]))": ["padding-right"],
+  ".topnav-act[aria-expanded=\"true\"]": ["background", "color"],
+  ".topnav-badge": ["background", "border-radius", "color", "font", "font-variant-numeric", "height", "padding"],
+  ".topnav-badge[data-tone=\"need\"]": ["background", "color"],
+  ".tsearch-input": ["background", "border", "color", "font", "height", "outline", "padding"],
+  ".tsearch-input::placeholder": ["color"]
+ }
+}

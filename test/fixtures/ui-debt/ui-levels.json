@@ -1,0 +1,20 @@
+{
+ "ui/public/ui-levels/interface-mode.css": {
+  ".lv-card": ["background", "border", "border-radius", "color", "font", "padding"],
+  ".lv-card:focus-visible": ["outline", "outline-offset"],
+  ".lv-card:hover": ["background"],
+  ".lv-card[aria-checked=\"true\"]": ["background", "border-color"],
+  ".lv-pill": ["background", "border-radius", "color", "font-size", "font-weight", "padding"],
+  ".lv-pill[data-lv=\"advanced\"]": ["background", "color"],
+  ".lv-pill[data-lv=\"expert\"]": ["background", "color"],
+  ".lv-pill[data-lv=\"simple\"]": ["background", "color"],
+  ".sync-btn": ["height", "padding"],
+  ".sync-btn:focus-visible": ["outline", "outline-offset"],
+  ".sync-pill": ["background", "border", "border-radius", "color", "font", "font-size", "font-weight", "height", "padding"],
+  ".sync-pill.amber": ["background", "color"],
+  ".sync-pill.blue": ["background", "color"],
+  ".sync-pill.green": ["background", "color"],
+  ".sync-pill.grey": ["background", "color"],
+  ".sync-pill:focus-visible": ["outline", "outline-offset"]
+ }
+}

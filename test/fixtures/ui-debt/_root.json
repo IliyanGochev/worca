@@ -1,0 +1,15 @@
+{
+ "ui/public/agent-icon-picker.css": {
+  ".aip-cell:focus-within .aip-tile-x": ["opacity"],
+  ".aip-cell:hover .aip-tile-x": ["opacity"],
+  ".aip-paste": ["font-family", "font-size", "min-height"],
+  ".aip-preview": ["background", "border", "border-radius", "color", "font", "height", "padding"],
+  ".aip-preview:focus-visible": ["outline", "outline-offset"],
+  ".aip-preview:hover": ["border-color"],
+  ".aip-tile": ["background", "border", "border-radius", "height", "padding"],
+  ".aip-tile-x": ["background", "border", "border-radius", "color", "height", "opacity", "padding"],
+  ".aip-tile:focus-visible": ["outline", "outline-offset"],
+  ".aip-tile:hover": ["border-color"],
+  ".aip-tile[aria-pressed=\"true\"]": ["border-color", "box-shadow"]
+ }
+}

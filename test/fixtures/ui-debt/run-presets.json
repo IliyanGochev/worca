@@ -1,0 +1,6 @@
+{
+ "ui/public/run-presets/preset-picker.css": {
+  ".preset-btn.is-on": ["background", "color", "font-weight"],
+  ".preset-btn.is-on:hover:not(:disabled)": ["background", "color"]
+ }
+}
