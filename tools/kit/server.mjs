@@ -69,7 +69,7 @@ export function createKit({ express, readStyleParts }) {
     const get = req.method === 'GET' || req.method === 'HEAD';
     const p = req.path;
     if (!get) return notFound(res);
-    if (p === '/' || p === '') return send(res, 'text/html; charset=utf-8', pageDocument());
+    if (p === '/' || p === '') return send(res, 'text/html; charset=utf-8', pageDocument({ components: COMPONENTS, specimens: SPECIMENS }));
     if (p === '/pane') {
       const theme = req.query.theme === 'dark' ? 'dark' : 'light';
       return send(res, 'text/html; charset=utf-8', paneDocument({ theme, body: renderKit({ components: COMPONENTS, specimens: SPECIMENS, pseudo: PSEUDO }) }));

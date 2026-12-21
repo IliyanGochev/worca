@@ -1,7 +1,8 @@
 // tools/kit/render.mjs — draws the library as HTML for /kit (plan Step 3a). Pure: no file access, no DOM.
 //   renderKit({ components, specimens, pseudo }) → the body of one pane: a section per registry component, then a
 //     section per specimen (the feature surfaces of the old theme fixture, specimens.mjs).
-//   paneDocument({ theme, body }) → one theme's document; pageDocument() → the page that frames both themes.
+//   paneDocument({ theme, body }) → one theme's document; pageDocument({ components, specimens }) → the page that
+//     frames both themes, with a tab per component and per feature surface, grouped by kind (kitTabs).
 // A component section holds its name, purpose, owner files and builder, then one labelled cell per variant x size,
 // shape, tone, state and fixed example, and per variant x pseudo state (the pane mirrors those rules, pane.mjs).
 // Every cell has its own `.kit-body`, so a primary button never shares a parent with another. A cell label has at most
@@ -108,11 +109,44 @@ export function paneDocument({ theme, body }) {
     + `<body class="kit-pane">${body}</body></html>`;
 }
 
-/** The /kit page: the filter and one same-origin iframe per theme. */
-export function pageDocument() {
+/** The groups of the tab bar, in order: one per component kind, then the feature surfaces (the specimens). */
+export const KIT_GROUPS = Object.freeze([
+  { id: 'control', name: 'Controls' }, { id: 'field', name: 'Fields' }, { id: 'chip', name: 'Chips and badges' },
+  { id: 'mark', name: 'Marks' }, { id: 'text', name: 'Text' }, { id: 'surface', name: 'Surfaces' },
+  { id: 'specimen', name: 'Feature surfaces' },
+]);
+
+/**
+ * `[{ id, name, tabs: [{ id, name }] }]`: the tab bar. A tab's `id` is its section's id in the panes (`kit-button`,
+ * `kit-specimen-runs`). A kind the groups do not name goes last under its own name; an empty group is left out.
+ */
+export function kitTabs({ components = [], specimens = [] } = {}) {
+  const groups = KIT_GROUPS.map((g) => ({ ...g, tabs: [] }));
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  for (const c of components) {
+    if (!byId.has(c.kind)) { const g = { id: c.kind, name: c.kind, tabs: [] }; groups.push(g); byId.set(c.kind, g); }
+    byId.get(c.kind).tabs.push({ id: `kit-${c.id}`, name: c.name });
+  }
+  for (const s of specimens) byId.get('specimen').tabs.push({ id: `kit-specimen-${s.id}`, name: s.name });
+  return groups.filter((g) => g.tabs.length);
+}
+
+function tabBar(groups) {
+  if (!groups.length) return '';
+  const top = groups.map((g, i) => `<button type="button" role="tab" class="kit-tab kit-group-tab" id="kit-group-${esc(g.id)}" data-kit-group-tab="${esc(g.id)}" aria-selected="${i === 0}">`
+    + `${esc(g.name)} <span class="kit-count">${g.tabs.length}</span></button>`).join('');
+  const rows = groups.map((g, i) => `<div class="kit-items" role="tablist" aria-label="${esc(g.name)}" data-kit-items="${esc(g.id)}"${i === 0 ? '' : ' hidden'}>`
+    + g.tabs.map((t, j) => `<button type="button" role="tab" class="kit-tab kit-item-tab" data-kit-tab="${esc(t.id)}" aria-selected="${i === 0 && j === 0}">${esc(t.name)}</button>`).join('')
+    + '</div>').join('');
+  return `<nav class="kit-tabs"><div class="kit-groups" role="tablist" aria-label="Groups">${top}</div>${rows}</nav>`;
+}
+
+/** The /kit page: the filter, the tab bar and one same-origin iframe per theme. */
+export function pageDocument({ components = [], specimens = [] } = {}) {
   const frame = (t) => `<iframe class="kit-frame" title="${t === 'dark' ? 'Dark' : 'Light'} theme" src="/kit/pane?theme=${t}"></iframe>`;
   return `<!doctype html><html lang="en" class="kit-root"><head>${head('<link rel="stylesheet" href="/kit/kit.css"><script type="module" src="/kit/page.mjs"></script>')}</head>`
-    + '<body class="kit-page"><header class="kit-bar"><h1 class="kit-title">Kit</h1>'
-    + '<label class="kit-filter-label">Filter <input id="kit-filter" class="kit-filter" type="search" placeholder="Name" autocomplete="off"></label></header>'
+    + '<body class="kit-page"><header class="kit-bar"><div class="kit-bar-row"><h1 class="kit-title">Kit</h1>'
+    + '<label class="kit-filter-label">Filter <input id="kit-filter" class="kit-filter" type="search" placeholder="Name, across all tabs" autocomplete="off"></label></div>'
+    + `${tabBar(kitTabs({ components, specimens }))}</header>`
     + `<main class="kit-frames">${frame('light')}${frame('dark')}</main></body></html>`;
 }

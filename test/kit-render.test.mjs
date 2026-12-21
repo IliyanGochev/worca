@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { COMPONENTS } from '../tools/kit/registry.mjs';
 import { SPECIMENS } from '../tools/kit/specimens.mjs';
-import { renderKit, paneDocument, pageDocument, label } from '../tools/kit/render.mjs';
+import { renderKit, paneDocument, pageDocument, label, kitTabs, KIT_GROUPS } from '../tools/kit/render.mjs';
 import { PSEUDO, mirrorSelector, mirrorRules, startPane } from '../tools/kit/pane.mjs';
-import { matchesFilter, applyFilter, fitFrames, startPage } from '../tools/kit/page.mjs';
+import { matchesFilter, applyFilter, fitFrames, startPage, showOnly } from '../tools/kit/page.mjs';
 import { cssRules } from '../tools/kit/css-rules.mjs';
 
 const KIT_CSS = fileURLToPath(new URL('../tools/kit/kit.css', import.meta.url));
@@ -234,6 +234,62 @@ test('startPage: typing in the filter filters both frames and refits them', () =
   input.value = 'card';
   input.dispatchEvent(new page.window.Event('input'));
   for (const i of inner) assert.deepEqual([...i.querySelectorAll('section')].map((s) => s.hidden), [true, false]);
+});
+
+test('kitTabs: a group per kind in a fixed order, then the feature surfaces; every tab names a section the panes draw', () => {
+  const groups = kitTabs({ components: COMPONENTS, specimens: SPECIMENS });
+  const order = KIT_GROUPS.map((g) => g.id);
+  assert.deepEqual(groups.map((g) => g.id), order.filter((id) => groups.some((g) => g.id === id)), 'the fixed order');
+  assert.equal(groups.at(-1).id, 'specimen');
+  assert.equal(groups.flatMap((g) => g.tabs).length, COMPONENTS.length + SPECIMENS.length, 'one tab per component and per surface');
+  const pane = parse(renderKit({ components: COMPONENTS, specimens: SPECIMENS }));
+  for (const tab of groups.flatMap((g) => g.tabs)) assert.ok(pane.getElementById(tab.id)?.hasAttribute('data-kit-name'), `${tab.id} is a section`);
+  assert.deepEqual(kitTabs({ components: [{ id: 'x', kind: 'odd', name: 'X' }] }), [{ id: 'odd', name: 'odd', tabs: [{ id: 'kit-x', name: 'X' }] }], 'an unknown kind goes last under its own name');
+  assert.deepEqual(kitTabs(), []);
+});
+
+test('pageDocument: a row of group tabs, one row of item tabs per group, only the first shown and selected', () => {
+  const d = new JSDOM(pageDocument({ components: COMPONENTS, specimens: SPECIMENS })).window.document;
+  const groups = [...d.querySelectorAll('[data-kit-group-tab]')];
+  assert.ok(groups.length >= 5);
+  assert.deepEqual(groups.map((g) => g.getAttribute('aria-selected')), groups.map((_, i) => String(i === 0)));
+  const rows = [...d.querySelectorAll('[data-kit-items]')];
+  assert.equal(rows.length, groups.length);
+  assert.deepEqual(rows.map((r) => r.hidden), rows.map((_, i) => i !== 0));
+  assert.equal(d.querySelectorAll('[data-kit-tab][aria-selected="true"]').length, 1);
+  assert.equal(new JSDOM(pageDocument()).window.document.querySelector('.kit-tabs'), null, 'no lists, no tab bar');
+});
+
+test('showOnly: one section shows in a pane, the divider hides', () => {
+  const d = parse('<section id="kit-a" data-kit-name="a"></section><h2 class="kit-divider">F</h2><section id="kit-b" data-kit-name="b"></section>');
+  assert.equal(showOnly(d, 'kit-b'), 1);
+  assert.deepEqual([...d.querySelectorAll('section')].map((s) => s.hidden), [true, false]);
+  assert.equal(d.querySelector('.kit-divider').hidden, true);
+});
+
+test('startPage with tabs: one section in both frames, a group tab opens its first item, the hash opens a tab, the filter searches all', () => {
+  const page = new JSDOM(pageDocument({ components: [{ id: 'a', kind: 'control', name: 'A' }, { id: 'b', kind: 'control', name: 'B' }, { id: 'c', kind: 'surface', name: 'C' }] }),
+    { url: 'http://x/kit/#kit-b' });
+  const d = page.window.document;
+  const inner = [0, 1].map(() => parse('<section id="kit-a" data-kit-name="a alpha"></section><section id="kit-b" data-kit-name="b beta"></section><section id="kit-c" data-kit-name="c gamma"></section>'));
+  const frames = inner.map((contentDocument) => ({ contentDocument, style: { height: '' }, addEventListener() {} }));
+  startPage(d, frames, page.window);
+  const shown = () => inner.map((i) => [...i.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.id).join(','));
+  assert.deepEqual(shown(), ['kit-b', 'kit-b'], 'the hash opens its tab');
+  d.querySelector('[data-kit-group-tab="surface"]').click();
+  assert.deepEqual(shown(), ['kit-c', 'kit-c']);
+  assert.equal(page.window.location.hash, '#kit-c');
+  assert.equal(d.querySelector('[data-kit-items="control"]').hidden, true);
+  assert.equal(d.querySelector('[data-kit-items="surface"]').hidden, false);
+  const input = d.querySelector('#kit-filter');
+  input.value = 'alpha';
+  input.dispatchEvent(new page.window.Event('input'));
+  assert.deepEqual(shown(), ['kit-a', 'kit-a'], 'the filter searches every tab');
+  assert.ok(d.querySelector('.kit-tabs').hasAttribute('data-filtering'));
+  d.querySelector('[data-kit-tab="kit-b"]').click();
+  assert.equal(input.value, '', 'a tab clears the filter');
+  assert.deepEqual(shown(), ['kit-b', 'kit-b']);
+  assert.ok(!d.querySelector('.kit-tabs').hasAttribute('data-filtering'));
 });
 
 test('kit.css: every selector holds a .kit-* class, and it undoes the app\'s html,body height and overflow', () => {

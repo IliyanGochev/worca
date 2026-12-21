@@ -1494,7 +1494,9 @@ To add a variant, size, shape or tone: the CSS in the owner file, the registry e
 ## The kit (`/kit`)
 
 A page that draws every registry entry, in light and dark, side by side, with every variant, size, shape, tone and state
-labelled, and a name filter. It is made from the registry and the real `/style.css`, so it cannot drift from the library.
+labelled. One tab shows one entry: a row of group tabs (Controls, Fields, Chips and badges, Marks, Text, Surfaces,
+Feature surfaces) picks the row of item tabs under it, and the hash names the open tab (`/kit/#kit-button`), so a reload
+or a link opens it again. The name filter searches every tab at once. It is made from the registry and the real `/style.css`, so it cannot drift from the library.
 Hover, focus and active are shown by mirroring the real rules in the browser (`:hover` becomes `.kit-hover`, same
 specificity), not by copied CSS. Each theme is its own same-origin document (two iframes), because a `color-scheme`
 wrapper flips the `light-dark()` tokens but not the checkbox ticks or inherited colour. Feature surfaces that are not
