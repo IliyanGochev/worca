@@ -659,6 +659,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// The developer kit (/kit, ?jig=1): null unless WORCA_KIT is on and tools/kit exists (it is not published). Read once, here.
+const devKit = await loadDevKit({ kitDir: path.join(__dirname, '..', 'tools', 'kit'), deps: { express, readStyleParts: () => stylePartsOf(PUBLIC_DIR) } });
 const AGENTS_DIR = path.join(PROJECT_ROOT, 'agents');
 const SKILLS_DIR = path.join(PROJECT_ROOT, 'skills');
 const require = createRequire(import.meta.url);
@@ -2334,7 +2336,7 @@ function sendIndex(res) {
   // this origin (SHELL_CSP).
   res.set('Content-Security-Policy', SHELL_CSP);
   res.set('X-Frame-Options', 'DENY');
-  return res.send(html);
+  return res.send(devKit && res.req.query.jig === '1' ? devKit.withJig(html) : html);
 }
 // `/index` (express.static's `extensions:['html']`) and `/Index.html` on a case-insensitive
 // file system would otherwise reach the raw file: route every spelling here.
@@ -2365,6 +2367,7 @@ app.use(function serveStyleCss(req, res, next) {
   res.set('Last-Modified', new Date(entry.mtimeMs).toUTCString());
   return res.send(Buffer.from(entry.text));    // a Buffer keeps the Content-Type set above; ETag and 304 via res.send / req.fresh
 });
+if (devKit) app.use('/kit', devKit.router);   // after every host, origin and session gate above
 const serveStatic = express.static(PUBLIC_DIR, { extensions: ['html'] });
 app.use(function servePublic(req, res, next) {
   let part = false;
@@ -3696,6 +3699,7 @@ import { startSecretVault } from '../src/core/secrets/flag.mjs';
 import { askCardRoute, askDesignHandoff } from './routes/chat/thread-cards.mjs';
 import { carded, postOpenQuestion, runEventsSlotFreed, runFollowerEvent, runQuestionResolved, startRunEventListeners } from './routes/chat/run-events.mjs';
 import { isPublicPart, publicRelPath } from '../src/core/public-assets.mjs';
+import { loadDevKit, stylePartsOf } from '../src/core/dev-kit.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCssEntry } from '../src/core/read-style-css.mjs';
 
