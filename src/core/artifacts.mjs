@@ -3141,6 +3141,17 @@ export function resolveRerunOf(id) {
   return { id: row.id, key: ws ? `workspaces/${ws}` : row.project_key, title: row.title ?? null, exists: true };
 }
 
+/** The step rows of a run, in insertion order, as the state's `steps` (rowToState reads them through this). */
+export function listRunSteps(pipelineId) {
+  return getDb().prepare(`
+    SELECT key, node_id, phase, step_index, cycle, status, started_at, updated_at,
+           active_ms, running_since, cost_usd, session_id, skills, graphify_count,
+           execution_id, exec_kind, agent_key, ended_at, exec_trigger, exec_result, exec_meta,
+           human_hours, human_signals
+    FROM pipeline_steps WHERE pipeline_id = ? ORDER BY rowid
+  `).all(pipelineId).map(stepRowToStep);
+}
+
 /**
  * Reconstruct the full state object (the old state.json shape the UI consumed)
  * from a pipelines row + its pipeline_steps rows. Inverse of toPipelineRow + the
@@ -3184,13 +3195,7 @@ function rowToState(row) {
     // A retired v1 resume point was NULLed by the v2 upgrade: the run stays in
     // History with an honest status, but it can never be resumed again.
     resumable: row.resume_point != null,
-    steps: getDb().prepare(`
-      SELECT key, node_id, phase, step_index, cycle, status, started_at, updated_at,
-             active_ms, running_since, cost_usd, session_id, skills, graphify_count,
-             execution_id, exec_kind, agent_key, ended_at, exec_trigger, exec_result, exec_meta,
-             human_hours, human_signals
-      FROM pipeline_steps WHERE pipeline_id = ? ORDER BY rowid
-    `).all(row.id).map(stepRowToStep),
+    steps: listRunSteps(row.id),
     subAgents: listSubAgents(row.id),
     tags: readRunTags(row.id),
     labels: readRunLabels(row.id),
