@@ -1515,9 +1515,11 @@ policy, except that the two panes may frame each other).
 With the kit on, add `?jig=1` to any page (`/?jig=1#runs`) to load one module, `tools/kit/jig.mjs`, ahead of the app.
 Routing uses the hash only, so the query survives navigation.
 
-- **Inspector.** Hold Shift and move the pointer: the element under it is outlined and the panel names its component,
-  variant, size, shape, tone and owner file, or says "not in the library". It then lists every feature rule whose selector
-  matches the element and sets a look property, as `property: value`, file and line. `@media` conditions are evaluated;
+- **Inspector.** Hold Shift and move the pointer: the library component under it is outlined (the element itself or the nearest
+  one around it, so the label of a button names the button) and the panel names its component, variant, size, shape,
+  tone and owner file, or says "not in the library". A line says what it measures: text size, weight and font, box
+  height and corner. It then lists every feature rule whose selector matches the component or the element under the
+  pointer and sets a look property, as `property: value`, file and line. `@media` conditions are evaluated;
   `@container` conditions are shown as text. It says "set by", not "wins": the list is the rules that match, not the
   cascade's answer. While armed, it swallows the page's pointer, mouse and click events, so a click inspects and never acts.
   Shift up, any other key, a blur, a tab switch, or a pointer event without Shift disarms it. It does not arm over the text

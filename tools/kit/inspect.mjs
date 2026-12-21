@@ -1,6 +1,8 @@
-// tools/kit/inspect.mjs — the jig's inspector. While Shift is held and the pointer moves, it outlines the element under
-// the pointer and says what the library knows about it (component, variant, size, shape, tone, owner file, from
-// describe()) and which feature rules set a look on it (from /kit/outside-look.json). It says "set by", never "wins":
+// tools/kit/inspect.mjs — the jig's inspector. While Shift is held and the pointer moves, it outlines the library
+// component under the pointer (the element itself or its nearest ancestor that is one, so a button's label names the
+// button) and says what the library knows about it (component, variant, size, shape, tone, owner file, from
+// describe()), what it measures (text size, weight, family; box height, corner), and which feature rules set a look on
+// it or on the element the pointer is on (from /kit/outside-look.json). It says "set by", never "wins":
 // the list is every outside rule whose selector matches, not the cascade's answer.
 //
 // While armed, window-capture listeners swallow the page's pointer, mouse, click, dblclick, auxclick and contextmenu events,
@@ -49,6 +51,28 @@ export function lookup(el, describe, components) {
   if (!found) return null;
   const c = components.find((x) => x.id === found.component);
   return { ...found, owner: c ? ownerFile(c) : null };
+}
+
+/**
+ * The library component the pointer is on: `{ el, info }` for `el` itself or its nearest ancestor that is a registry
+ * component (the pointer mostly lands on a button's label or icon, not the button), or null when none is. Stops at <body>.
+ */
+export function componentHost(el, describe, components) {
+  for (let n = el; n && n.nodeType === 1 && n.localName !== 'body' && n.localName !== 'html'; n = n.parentElement) {
+    const info = lookup(n, describe, components);
+    if (info) return { el: n, info };
+  }
+  return null;
+}
+
+/** One quiet line of what the element measures: text size, weight and family; box height and corner. */
+export function measures(el, win) {
+  const cs = win.getComputedStyle ? win.getComputedStyle(el) : null;
+  if (!cs) return '';
+  const family = String(cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim();
+  const r = el.getBoundingClientRect();
+  const radius = cs.borderTopLeftRadius && cs.borderTopLeftRadius !== '0px' ? ` · corner ${cs.borderTopLeftRadius}` : '';
+  return `text ${cs.fontSize} · ${cs.fontWeight}${family ? ` · ${family}` : ''}   box ${Math.round(r.height)}px${radius}`;
 }
 
 /**
@@ -122,22 +146,29 @@ export function createInspector({ win = window, describe, components, loadRules 
 
   function render() {
     if (!armed || !target) { box.hidden = true; tip.hidden = true; return; }
-    const r = target.getBoundingClientRect();
+    const host = componentHost(target, describe, components);
+    const shown = host?.el ?? target;
+    const r = shown.getBoundingClientRect();
     Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
     box.hidden = false;
     tip.replaceChildren();
-    const info = lookup(target, describe, components);
-    const name = `${target.localName}${target.classList.length ? `.${[...target.classList].join('.')}` : ''}`;
-    text(tip, name, 'div', 'dim');
-    if (info) {
+    const sig = (el) => `${el.localName}${el.classList.length ? `.${[...el.classList].join('.')}` : ''}`;
+    text(tip, sig(shown), 'div', 'dim');
+    if (host) {
+      const { info } = host;
       const b = text(tip, '', 'div');
       text(b, info.component, 'b');
       const parts = LABELS.filter(([k]) => info[k]).map(([k, label]) => `${label}: ${info[k]}`);
       if (parts.length) b.append(`  ${parts.join(' · ')}`);
       if (info.owner) text(tip, `owner: ${info.owner}`, 'div', 'dim');
+      if (shown !== target) text(tip, `pointer on: ${sig(target)}`, 'div', 'dim');
     } else text(tip, 'not in the library');
+    const m = measures(shown, win);
+    if (m) text(tip, m, 'div', 'dim');
     if (Array.isArray(rules)) {
-      const hits = matchingRules(target, rules, win);
+      const seen = new Set();
+      const hits = [...matchingRules(shown, rules, win), ...(shown !== target ? matchingRules(target, rules, win) : [])]
+        .filter((h) => !seen.has(h.rule) && seen.add(h.rule));
       text(tip, hits.length ? `look set by ${hits.length} feature rule${hits.length === 1 ? '' : 's'}:` : 'no feature rule sets a look on it', 'div', 'dim');
       for (const { rule, conditions } of hits) {
         const sel = text(tip, rule.selector, 'div');

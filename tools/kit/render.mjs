@@ -3,8 +3,10 @@
 //     section per specimen (the feature surfaces of the old theme fixture, specimens.mjs).
 //   paneDocument({ theme, body }) → one theme's document; pageDocument({ components, specimens }) → the page that
 //     frames both themes, with a tab per component and per feature surface, grouped by kind (kitTabs).
-// A component section holds its name, purpose, owner files and builder, then one labelled cell per variant x size,
-// shape, tone, state and fixed example, and per variant x pseudo state (the pane mirrors those rules, pane.mjs).
+// A component section holds its name, purpose, owner files and builder, then its cells in named rows: one row per
+// variant (its sizes, then its hover, focus and active, which the pane mirrors, pane.mjs), then a row each for the
+// shapes, the tones, the states and the fixed examples. A row's name says what its cells share; a cell's caption says
+// only what sets it apart in the row (a size, a pseudo state, a shape).
 // Every cell has its own `.kit-body`, so a primary button never shares a parent with another. A cell label has at most
 // three words. Registry text is escaped; a specimen's markup is the repo's own and goes in as it is.
 // Each cell carries `data-kit-opts` ("variant=primary size=small", "pseudo=hover", "example=pill,_soft"): what it shows.
@@ -40,42 +42,43 @@ function fill(component, template, { classes, attrs, text, chosen }) {
     .replace(/\{icon:([\w-]+)\}/g, (_, n) => `<span class="ic ico-${esc(n)}" aria-hidden="true"></span>`);
 }
 
-function cell(component, { group, opts, text, html }) {
-  const words = label(text);
+function cell(component, { group, opts, caption, html }) {
   return `<figure class="kit-cell" data-kit-group="${esc(group)}" data-kit-opts="${esc(opts.join(' '))}">`
-    + `<div class="kit-body">${html}</div><figcaption class="kit-label">${esc(words)}</figcaption></figure>`;
+    + `<div class="kit-body">${html}</div><figcaption class="kit-label">${esc(label(caption))}</figcaption></figure>`;
 }
 
-function componentCells(c, pseudo) {
-  const cells = [];
+/** One named row: its lines of cells (a variant's sizes on one line, its hover, focus and active on the next). */
+const row = (name, lines) => `<div class="kit-row" data-kit-row="${esc(name)}"><div class="kit-row-name">${esc(name)}</div>`
+  + `<div class="kit-row-cells">${lines.filter((l) => l.length).map((l) => `<div class="kit-line">${l.join('')}</div>`).join('')}</div></div>`;
+
+/** The rows of a component: `[{ name, lines: [[cell]] }]`, in reading order. */
+function componentRows(c, pseudo) {
   const base = c.base[0];
   const dflt = (list) => (list?.length ? list[0] : null);
-  const draw = (group, chosen, { extraClasses = [], extraOpts = [], attrs = '', parts }) => {
+  const draw = (group, chosen, { extraClasses = [], extraOpts = [], attrs = '', parts, caption }) => {
     const entries = Object.values(chosen).filter(Boolean);
     const opts = [...Object.entries(chosen).filter(([, e]) => e).map(([k, e]) => `${k}=${e.name}`), ...extraOpts];
     const text = label(...(parts ?? entries.map((e) => e.name))) || 'default';
     const classes = [base, ...entries.map((e) => e.class), ...extraClasses].filter(Boolean);
-    cells.push(cell(c, { group, opts: opts.length ? opts : ['default'], text,
-      html: fill(c, c.example, { classes, attrs, text, chosen }) }));
+    return cell(c, { group, opts: opts.length ? opts : ['default'], caption: caption || text,
+      html: fill(c, c.example, { classes, attrs, text, chosen }) });
   };
+  const rows = [];
   if (c.example) {
     const V = c.variants?.length ? c.variants : [null];
     const S = c.sizes?.length ? c.sizes : [null];
     const v0 = dflt(c.variants); const s0 = dflt(c.sizes);
-    for (const v of V) for (const s of S) draw('variant', { variant: v, size: s }, {});
-    for (const e of c.shapes ?? []) draw('shape', { variant: v0, size: s0, shape: e }, { parts: [e.name] });
-    for (const e of c.tones ?? []) draw('tone', { variant: v0, size: s0, tone: e }, { parts: [e.name] });
-    for (const e of c.states ?? []) {
-      draw('state', { variant: v0, size: s0, state: e }, { attrs: (e.attrs ?? []).map(attr).join(''), parts: [e.name] });
+    for (const v of V) {
+      const sizes = S.map((s) => draw('variant', { variant: v, size: s }, { caption: s?.name ?? 'default' }));
+      const states = pseudo.map((p) => draw('pseudo', { variant: v }, { extraClasses: [p.class], extraOpts: [`pseudo=${p.name}`], parts: [v?.name ?? 'default', p.name], caption: p.name }));
+      rows.push({ name: v?.name ?? (c.sizes?.length ? 'sizes' : 'default'), lines: [sizes, states] });
     }
-    for (const p of pseudo) {
-      for (const v of V) draw('pseudo', { variant: v }, { extraClasses: [p.class], extraOpts: [`pseudo=${p.name}`], parts: [v?.name ?? 'default', p.name] });
-    }
+    rows.push({ name: 'shapes', lines: [(c.shapes ?? []).map((e) => draw('shape', { variant: v0, size: s0, shape: e }, { parts: [e.name] }))] });
+    rows.push({ name: 'tones', lines: [(c.tones ?? []).map((e) => draw('tone', { variant: v0, size: s0, tone: e }, { parts: [e.name] }))] });
+    rows.push({ name: 'states', lines: [(c.states ?? []).map((e) => draw('state', { variant: v0, size: s0, state: e }, { attrs: (e.attrs ?? []).map(attr).join(''), parts: [e.name] }))] });
   }
-  for (const ex of c.examples ?? []) {
-    cells.push(cell(c, { group: 'example', opts: [`example=${label(ex.name).replace(/ /g, '_')}`], text: ex.name, html: ex.html }));
-  }
-  return cells;
+  rows.push({ name: 'examples', lines: [(c.examples ?? []).map((ex) => cell(c, { group: 'example', opts: [`example=${label(ex.name).replace(/ /g, '_')}`], caption: ex.name, html: ex.html }))] });
+  return rows.filter((r) => r.lines.some((l) => l.length));
 }
 
 function componentSection(c, pseudo) {
@@ -85,7 +88,7 @@ function componentSection(c, pseudo) {
   return `<section class="kit-section" id="kit-${esc(c.id)}" data-kit-component="${esc(c.id)}" data-kit-name="${esc(find)}">`
     + `<header class="kit-head"><h2 class="kit-name">${esc(c.name)}</h2><p class="kit-purpose">${esc(c.purpose)}</p>`
     + `<dl class="kit-meta"><dt>Kind</dt><dd>${esc(c.kind)}</dd><dt>Owner</dt><dd>${owner}</dd><dt>Builder</dt><dd>${builder}</dd></dl></header>`
-    + `<div class="kit-grid">${componentCells(c, pseudo).join('')}</div></section>`;
+    + `<div class="kit-rows">${componentRows(c, pseudo).map((r) => row(r.name, r.lines)).join('')}</div></section>`;
 }
 
 function specimenSection(s) {

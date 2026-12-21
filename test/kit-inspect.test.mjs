@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { COMPONENTS } from '../tools/kit/registry.mjs';
 import { describe } from '../tools/kit/describe.mjs';
-import { createInspector, lookup, matchingRules, isTextField, overFocusedField, STOPPED, PREVENTED } from '../tools/kit/inspect.mjs';
+import { createInspector, lookup, componentHost, measures, matchingRules, isTextField, overFocusedField, STOPPED, PREVENTED } from '../tools/kit/inspect.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const KIT = fileURLToPath(new URL('../tools/kit/', import.meta.url));
@@ -25,7 +25,7 @@ const RULES = [
 const tick = () => new Promise((r) => setImmediate(r));
 
 function page({ rules = RULES, loadRules } = {}) {
-  const dom = new JSDOM(`<body><div class="row"><button class="btn btn-primary btn-sm" id="b">Save</button><a href="#x" id="a">link</a>
+  const dom = new JSDOM(`<body><div class="row"><button class="btn btn-primary btn-sm" id="b"><span id="lbl" class="lbl">Save</span></button><a href="#x" id="a">link</a>
     <input id="in" type="text"><input id="cb" type="checkbox"><span id="plain" class="mine">x</span></div></body>`, { pretendToBeVisual: true });
   const win = dom.window;
   win.matchMedia = (q) => ({ matches: q.includes('max-width:600px') ? false : true });
@@ -53,6 +53,29 @@ test('lookup names the component, its options and its owner file, or null outsid
   assert.equal(info.size, 'small');
   assert.match(info.owner, /^ui\/public\/design-system\/.+\.css$/);
   assert.equal(lookup($('plain'), describe, COMPONENTS), null);
+});
+
+test('componentHost: the pointer on a label names the button around it; outside the library it is null', () => {
+  const { $ } = page();
+  const host = componentHost($('lbl'), describe, COMPONENTS);
+  assert.equal(host.el, $('b'));
+  assert.equal(host.info.component, 'button');
+  assert.equal(componentHost($('b'), describe, COMPONENTS).el, $('b'));
+  assert.equal(componentHost($('plain'), describe, COMPONENTS), null);
+});
+
+test('the panel on a label: outlines the button, names it, says where the pointer is, and what it measures', async () => {
+  const { arm, tip, $, insp } = page();
+  arm($('lbl'));
+  await tick(); await tick();
+  const s = tip().textContent;
+  assert.match(s, /button/);
+  assert.match(s, /variant: primary/);
+  assert.match(s, /pointer on: span\.lbl/);
+  assert.match(s, /text \S+/);
+  assert.match(s, /\.row \.btn/, 'the outside rules of the button, though the pointer is on the label');
+  assert.equal(measures({ getBoundingClientRect: () => ({ height: 31.6 }) }, { getComputedStyle: () => ({ fontSize: '13px', fontWeight: '600', fontFamily: '"Poppins", sans-serif', borderTopLeftRadius: '8px' }) }), 'text 13px · 600 · Poppins   box 32px · corner 8px');
+  insp.destroy();
 });
 
 test('matchingRules: selector must match, @media is evaluated, @container comes back as text, bad selectors are skipped', () => {
