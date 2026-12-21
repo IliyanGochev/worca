@@ -14,9 +14,12 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMPONENTS } from './registry.mjs';
 import { LOOK_EXCEPTIONS } from './exceptions.mjs';
-import { entryKey, findOffenders, markupIndex } from './look-rules.mjs';
+import { debtKey, findOffenders, inlineLooks, markupIndex } from './look-rules.mjs';
 
 const START = 'start-counts.json';
+/** The guide's own lists (field size overrides, solid pressed toggles, type scale…), read by test/ui-design-language.test.mjs. */
+export const GUIDE = 'guide-rules.json';
+const NOT_A_FOLDER = new Set([START, GUIDE]);
 const SKIP_DIRS = new Set(['node_modules', 'vendor', 'fonts', 'assets']);
 const PUBLIC = 'ui/public';
 
@@ -38,8 +41,10 @@ export function collect(root, exceptions = LOOK_EXCEPTIONS) {
   const pub = join(root, PUBLIC);
   const parts = JSON.parse(readFileSync(join(pub, 'parts.json'), 'utf8')).css;
   const sheets = parts.map((p) => ({ file: `${PUBLIC}/${p}`, text: readFileSync(join(pub, p), 'utf8') }));
-  const markup = markupIndex(scripts(pub).map((f) => ({ file: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') })), COMPONENTS);
-  return { ...findOffenders({ sheets, markup, components: COMPONENTS, exceptions }), sheets: sheets.length };
+  const files = scripts(pub).map((f) => ({ file: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') }));
+  const markup = markupIndex(files, COMPONENTS);
+  const found = findOffenders({ sheets, markup, components: COMPONENTS, exceptions });
+  return { ...found, local: [...found.local, ...inlineLooks(files)], sheets: sheets.length };
 }
 
 const sortObj = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -48,7 +53,7 @@ const sortObj = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o
 export function readBaseline(dir) {
   const out = {};
   if (!existsSync(dir)) return out;
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json') && x !== START).sort()) out[f.slice(0, -5)] = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json') && !NOT_A_FOLDER.has(x)).sort()) out[f.slice(0, -5)] = JSON.parse(readFileSync(join(dir, f), 'utf8'));
   return out;
 }
 
@@ -63,7 +68,7 @@ const groupByFolder = (offenders) => {
   const out = {};
   for (const o of offenders) {
     const files = (out[folderOf(o.file)] ??= {}); const sels = (files[o.file] ??= {});
-    (sels[o.selector] ??= []).push(o.property);
+    (sels[o.selector] ??= []).push(`${o.property}: ${o.value}`);
   }
   for (const files of Object.values(out)) for (const [f, sels] of Object.entries(files)) { for (const s of Object.keys(sels)) sels[s].sort(); files[f] = sortObj(sels); }
   for (const [d, files] of Object.entries(out)) out[d] = sortObj(files);
@@ -76,7 +81,7 @@ const serialize = (files) => `{\n${Object.entries(files).map(([file, sels]) => `
 
 function writeFolders(dir, byFolder) {
   mkdirSync(dir, { recursive: true });
-  for (const f of readdirSync(dir)) if (f.endsWith('.json') && f !== START && !byFolder[f.slice(0, -5)]) rmSync(join(dir, f));
+  for (const f of readdirSync(dir)) if (f.endsWith('.json') && !NOT_A_FOLDER.has(f) && !byFolder[f.slice(0, -5)]) rmSync(join(dir, f));
   for (const [folder, files] of Object.entries(byFolder)) writeFileSync(join(dir, `${folder}.json`), serialize(files));
 }
 
@@ -94,6 +99,30 @@ function moveWeight(counts, from, to, kind) {
   (counts[to] ??= { outside: 0, local: 0 })[k] += 1;
 }
 
+/**
+ * Entries in the lists at `root` that the lists at the base commit `ref` did not hold: an entry added, swapped in for
+ * another, or whose value was changed. Compared without the file name, so `--move` (a stylesheet renamed) adds
+ * nothing. The guide's lists (guide-rules.json, test/fixtures/design-debt.json before it) are compared by list name.
+ * `{ added: [...] }`, or `{ skip: reason }` when the base has no lists yet (the commit that made them).
+ */
+export function addedSinceBase(root, ref, git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 })) {
+  const DIR = 'test/fixtures/ui-debt';
+  let names;
+  try { names = git(['ls-tree', '--name-only', `${ref}:${DIR}`]).split('\n').filter((n) => n.endsWith('.json')); } catch { return { skip: `${ref} has no ${DIR}` }; }
+  const show = (path) => { try { return JSON.parse(git(['show', `${ref}:${path}`])); } catch { return null; } };
+  const bag = new Map(); const take = (k) => { const n = bag.get(k) ?? 0; if (!n) return false; bag.set(k, n - 1); return true; };
+  const put = (k) => bag.set(k, (bag.get(k) ?? 0) + 1);
+  const each = (folderFiles, fn) => { for (const sels of Object.values(folderFiles)) for (const [sel, props] of Object.entries(sels)) for (const p of props) fn(`${sel} | ${p}`); };
+  for (const n of names.filter((x) => !NOT_A_FOLDER.has(x))) each(show(`${DIR}/${n}`) ?? {}, put);
+  const guideBase = show(`${DIR}/${GUIDE}`) ?? show('test/fixtures/design-debt.json') ?? {};
+  for (const [kind, list] of Object.entries(guideBase)) if (Array.isArray(list)) for (const e of list) put(`${GUIDE} ${kind} | ${e}`);
+  const added = [];
+  for (const [, files] of Object.entries(readBaseline(join(root, DIR)))) each(files, (k) => { if (!take(k)) added.push(k); });
+  const guide = existsSync(join(root, DIR, GUIDE)) ? JSON.parse(readFileSync(join(root, DIR, GUIDE), 'utf8')) : {};
+  for (const [kind, list] of Object.entries(guide)) if (Array.isArray(list)) for (const e of list) if (!take(`${GUIDE} ${kind} | ${e}`)) added.push(`${GUIDE} ${kind} | ${e}`);
+  return { added };
+}
+
 function head(root) {
   try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return 'unknown'; }
 }
@@ -103,7 +132,7 @@ export function runDebt(argv, { root = fileURLToPath(new URL('../..', import.met
   const dir = join(root, 'test/fixtures/ui-debt');
   const flag = argv[0];
   const now = collect(root);
-  const nowKeys = new Set([...now.outside, ...now.local].map(entryKey));
+  const nowKeys = new Set([...now.outside, ...now.local].map(debtKey));
 
   if (flag === '--init') {
     if (existsSync(join(dir, START))) { log(`refusing to overwrite: ${START} exists. The list is only ever shortened (--prune).`); return 1; }
@@ -127,7 +156,7 @@ export function runDebt(argv, { root = fileURLToPath(new URL('../..', import.met
     }
     writeFolders(dir, Object.fromEntries(Object.entries(kept).map(([d, f]) => [d, sortObj(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, sortObj(v)])))])));
     if (existsSync(join(dir, START))) {
-      const start = readStart(dir); const kind = new Map([...now.outside.map((o) => [entryKey(o), 'outside']), ...now.local.map((o) => [entryKey(o), 'local'])]);
+      const start = readStart(dir); const kind = new Map([...now.outside.map((o) => [debtKey(o), 'outside']), ...now.local.map((o) => [debtKey(o), 'local'])]);
       const ceiling = {};
       for (const [folder, files] of Object.entries(kept)) for (const [file, sels] of Object.entries(files)) for (const [sel, props] of Object.entries(sels)) for (const p of props) {
         (ceiling[folder] ??= { outside: 0, local: 0 })[kind.get(`${file} | ${sel} | ${p}`)] += 1;
@@ -150,7 +179,7 @@ export function runDebt(argv, { root = fileURLToPath(new URL('../..', import.met
     const from = folderOf(oldPart); const to = folderOf(newPart);
     const entries = base[from]?.[oldPart];
     if (!entries) { log(`${oldPart} has no entries`); return 1; }
-    const label = new Map([...now.outside.map((o) => [entryKey(o), 'outside']), ...now.local.map((o) => [entryKey(o), 'local'])]);
+    const label = new Map([...now.outside.map((o) => [debtKey(o), 'outside']), ...now.local.map((o) => [debtKey(o), 'local'])]);
     const missing = [];
     for (const [sel, props] of Object.entries(entries)) for (const p of props) if (!nowKeys.has(`${newPart} | ${sel} | ${p}`)) missing.push(`${sel} { ${p} }`);
     if (missing.length) { log(`not moved: ${newPart} does not hold\n  ${missing.join('\n  ')}`); return 1; }

@@ -1,5 +1,5 @@
 {
  "ui/public/how-it-works/how-it-works.css": {
-  ".page-howto": ["border-color"]
+  ".page-howto": ["border-color: var(--field-line)"]
  }
 }

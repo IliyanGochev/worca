@@ -10,8 +10,10 @@ import { COMPONENTS, PATTERNS } from '../tools/kit/registry.mjs';
 import { libraryClasses, describe } from '../tools/kit/describe.mjs';
 import { LOOK_EXCEPTIONS } from '../tools/kit/exceptions.mjs';
 import { cssRules } from '../tools/kit/css-rules.mjs';
-import { subjects, markupIndex, findOffenders, entryKey, explain, isLibraryFile } from '../tools/kit/look-rules.mjs';
-import { collect, baselineKeys, runDebt, folderOf } from '../tools/kit/debt.mjs';
+import { subjects, markupIndex, findOffenders, entryKey, debtKey, explain, isLibraryFile, inlineLooks, drawsBox, declarations } from '../tools/kit/look-rules.mjs';
+import { collect, baselineKeys, runDebt, folderOf, addedSinceBase, GUIDE } from '../tools/kit/debt.mjs';
+import { resolveBase } from '../tools/suite-guard.mjs';
+import { execFileSync } from 'node:child_process';
 import { ratchet } from './helpers/ratchet.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -169,9 +171,10 @@ test('token override: feature CSS may not redefine --r-* or --h-*', () => {
   clean(':root{--h-md:36px;}', '', '', 'ui/public/shell/self-hosted.css');
 });
 
-test('entries: a selector list is one entry per selector, whitespace is normalised, @media is not identity', () => {
+test('entries: a selector list is one entry per selector, whitespace is normalised, a value in @media is its own entry', () => {
   assert.deepEqual(flagged('.a .btn,\n  .b   .btn{height:1px;}@media (max-width:1px){.a .btn{height:2px;}}'),
-    [`${FEATURE} | .a .btn | height`, `${FEATURE} | .b .btn | height`]);
+    [`${FEATURE} | .a .btn | height`, `${FEATURE} | .a .btn | height`, `${FEATURE} | .b .btn | height`]);
+  assert.deepEqual(flagged('.a .btn{height:1px;}@media (max-width:1px){.a .btn{height:1px;}}'), [`${FEATURE} | .a .btn | height`], 'the same value again is one entry');
   assert.deepEqual(flagged('.a .btn,.b .btn{height:1px;color:red;}'), [`${FEATURE} | .a .btn | color`, `${FEATURE} | .a .btn | height`,
     `${FEATURE} | .b .btn | color`, `${FEATURE} | .b .btn | height`]);
   assert.deepEqual(flagged('@keyframes k{from{color:red}to{color:blue}}.x{margin:0}'), []);
@@ -266,9 +269,85 @@ test('libraryClasses and describe: scoped classes, and the names of what a class
   assert.equal(describe(['badge', 'green'], COMPONENTS).tone, 'green');
 });
 
+test('a class attribute selector names its classes: [class~="btn"], and a part match names every library class it can be', () => {
+  assert.deepEqual(flagged('.run [class~="btn"]{height:30px;}'), [`${FEATURE} | .run [class~="btn"] | height`]);
+  assert.deepEqual(flagged('.run [class="btn btn-sm"]{background:red;}'), [`${FEATURE} | .run [class="btn btn-sm"] | background`]);
+  assert.deepEqual(flagged('.run [class*="btn-pri"]{color:red;}'), [`${FEATURE} | .run [class*="btn-pri"] | color`]);
+  assert.deepEqual(flagged('.run [class^="badge"]{background:red;}'), [`${FEATURE} | .run [class^="badge"] | background`]);
+  clean('.run [class*="zzz-nothing"]{color:red;}');
+  clean('.run [data-kind="btn"]{color:red;}');
+});
+
+test('a link drawn as a button: a fixed control height, side padding, a fill or an edge and a corner on an <a> or <label> class', () => {
+  const box = (css) => drawsBox(declarations(css));
+  assert.ok(box('height:32px;padding:0 12px;background:var(--ink);border-radius:6px'));
+  assert.ok(box('min-height:40px;padding:0 12px;border:1px solid var(--line-2);border-radius:var(--r-sm)'));
+  assert.ok(!box('padding:12px 14px;border-radius:8px;background:var(--field)'), 'a row: its height comes from vertical padding');
+  assert.ok(!box('min-height:56px;padding:8px 14px;border:1px solid var(--line-2);border-radius:12px'), 'an option card');
+  assert.ok(!box('height:32px;padding:0 12px;border-radius:6px;background:transparent'), 'no fill, no edge');
+  assert.ok(!box('height:26px;border-radius:6px;background:var(--ink)'), 'a logo: no side padding');
+  const css = '.foo-link{display:inline-flex;height:32px;padding:0 12px;border-radius:6px;background:var(--ink);color:var(--on-ink)}';
+  assert.deepEqual(flagged(css, "h('a', { class: 'foo-link', href: '#' })"),
+    ['background', 'border-radius', 'color', 'height', 'padding'].map((p) => `${FEATURE} | .foo-link | ${p}`));
+  assert.deepEqual(flagged(css, '', '<a class="foo-link" href="#">Go</a>').length, 5);
+  clean(css, "h('div', { class: 'foo-link' })");
+  clean('.foo-link{color:var(--ink);text-decoration:underline}', "h('a', { class: 'foo-link' })");
+});
+
+test('a class name held in a string constant of the same file is read', () => {
+  const css = '.foo-go{background:var(--ink);height:32px}';
+  assert.deepEqual(flagged(css, "const GO = 'btn foo-go';\nb.classList.add(GO);").length, 2);
+  assert.deepEqual(flagged(css, "const GO = 'foo-go';\nconst b = document.createElement('div');\nb.className = GO;\nwrap.append(h('button', { class: GO }));").length, 2);
+  clean(css, "const GO = 'foo-go';\nconsole.log(GO);");
+});
+
+test('inline paint: a fixed colour, fill, edge or font in a style attribute or a style assignment', () => {
+  const look = (text) => inlineLooks([{ file: 'ui/public/x.mjs', text }]).map((o) => `${o.property}: ${o.value}`);
+  assert.deepEqual(look('<div style="margin:4px;color:var(--red-ink)"></div>'), ['color: var(--red-ink)']);
+  assert.deepEqual(look("el.style.fontFamily = 'var(--mono)';"), ['font-family: var(--mono)']);
+  assert.deepEqual(look("el.style.setProperty('background', 'var(--blue)');"), ['background: var(--blue)']);
+  assert.deepEqual(look("h('i', { style: 'background: var(--green); width: 4px' })"), ['background: var(--green)']);
+  assert.deepEqual(look('el.style.height = `${h}px`; el.style.color = series.color; el.style.background = color;'), [], 'sizes and data colours are content');
+  assert.deepEqual(look('<span style="width:${s}px;height:${s}px"></span>'), []);
+  assert.deepEqual(look('const g = `background-size:${g}px ${g}px`; el.style.cssText = `background-position:0 0`;'), []);
+});
+
+test('the list freezes values: a listed rule whose value changes is a new entry', () => {
+  const at = (css) => [...offenders(css).outside].map(debtKey);
+  assert.deepEqual(at('.run-head .btn{height:30px;}'), [`${FEATURE} | .run-head .btn | height: 30px`]);
+  assert.notDeepEqual(at('.run-head .btn{height:30px;}'), at('.run-head .btn{height:44px;}'));
+  assert.deepEqual(at('.run-head .btn{height:30px;}@media (max-width:600px){.run-head .btn{height:40px;}}').length, 2, 'each value is its own entry');
+});
+
+test('addedSinceBase: an entry added, swapped in or changed fails; a moved stylesheet and a removed entry pass', () => {
+  const root = tmpDir('ui-debt-base-'); const dir = join(root, 'test/fixtures/ui-debt'); mkdirSync(dir, { recursive: true });
+  const base = { 'test/fixtures/ui-debt/runs.json': { 'ui/public/runs/a.css': { '.a .btn': ['height: 30px', 'padding: 0 4px'] } },
+    [`test/fixtures/ui-debt/${GUIDE}`]: { solidPressed: ['.x.on'] } };
+  const git = (args) => {
+    if (args[0] === 'ls-tree') return 'runs.json\nstart-counts.json\n' + GUIDE + '\n';
+    const path = args[1].split(':')[1]; if (base[path]) return JSON.stringify(base[path]); throw new Error('no such path');
+  };
+  const write = (runs, guide = { solidPressed: ['.x.on'] }) => {
+    for (const f of readdirSync(dir)) writeFileSync(join(dir, f), '{}');
+    for (const [k, v] of Object.entries(runs)) writeFileSync(join(dir, `${k}.json`), JSON.stringify(v));
+    writeFileSync(join(dir, GUIDE), JSON.stringify(guide));
+  };
+  write({ runs: { 'ui/public/runs/a.css': { '.a .btn': ['height: 30px'] } } });
+  assert.deepEqual(addedSinceBase(root, 'B', git).added, [], 'a removed entry passes');
+  write({ chat: { 'ui/public/chat/b.css': { '.a .btn': ['height: 30px', 'padding: 0 4px'] } } });
+  assert.deepEqual(addedSinceBase(root, 'B', git).added, [], 'a moved stylesheet passes');
+  write({ runs: { 'ui/public/runs/a.css': { '.a .btn': ['height: 44px', 'padding: 0 4px'] } } });
+  assert.deepEqual(addedSinceBase(root, 'B', git).added, ['.a .btn | height: 44px'], 'a changed value fails');
+  write({ runs: { 'ui/public/runs/a.css': { '.a .btn': ['height: 30px'], '.z .btn': ['color: red'] } } });
+  assert.deepEqual(addedSinceBase(root, 'B', git).added, ['.z .btn | color: red'], 'a swap fails');
+  write({ runs: {} }, { solidPressed: ['.y.on'] });
+  assert.deepEqual(addedSinceBase(root, 'B', git).added, [`${GUIDE} solidPressed | .y.on`], 'a guide list entry swapped in fails');
+  assert.ok(addedSinceBase(root, 'B', () => { throw new Error('no dir'); }).skip, 'a base with no lists is skipped');
+});
+
 // ---- the real tree -----------------------------------------------------------------------------------------------
 const real = collect(ROOT);
-const found = [...real.outside, ...real.local].map(entryKey).sort();
+const found = [...real.outside, ...real.local].map(debtKey).sort();
 const listed = baselineKeys(DEBT_DIR);
 
 test('the tree reads without a nested rule and the library files own no feature selector', () => {
@@ -278,7 +357,7 @@ test('the tree reads without a nested rule and the library files own no feature 
 });
 
 test('no new look on a library component in feature CSS: the tree matches the list of known offenders', () => {
-  const byKey = new Map([...real.outside, ...real.local].map((o) => [entryKey(o), o]));
+  const byKey = new Map([...real.outside, ...real.local].map((o) => [debtKey(o), o]));
   ratchet(found, listed, 'look on a library component', {
     extra: (list) => explain(list.map((k) => byKey.get(k))),
     stale: (list) => `${list.join('\n')}\nno longer in the code: run \`npm run ui:debt -- --prune\``,
@@ -310,7 +389,7 @@ test('scheduled-runs is cleared: no baseline file and no known offender in its f
 });
 
 test('baseline files: sorted, one folder per file, entries only for existing stylesheets', () => {
-  const files = readdirSync(DEBT_DIR).filter((f) => f.endsWith('.json') && f !== 'start-counts.json');
+  const files = readdirSync(DEBT_DIR).filter((f) => f.endsWith('.json') && f !== 'start-counts.json' && f !== GUIDE);
   assert.ok(files.length > 5);
   for (const f of files) {
     const data = JSON.parse(readFileSync(join(DEBT_DIR, f), 'utf8'));
@@ -322,6 +401,15 @@ test('baseline files: sorted, one folder per file, entries only for existing sty
       for (const props of Object.values(sels)) assert.deepEqual(props, [...props].sort());
     }
   }
+});
+
+test('the lists only lose entries against the base branch: nothing is added, swapped in or changed by hand', (t) => {
+  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+  const base = resolveBase(process.env, git);
+  if (base.skip) { t.skip(base.skip); return; }
+  const r = addedSinceBase(ROOT, base.ref, git);
+  if (r.skip) { t.skip(r.skip); return; }
+  assert.deepEqual(r.added, [], 'These entries are not on the list at the base commit. The list only shrinks: fix the CSS instead of listing it.');
 });
 
 test('permanent exceptions: each has a reason and still matches code', () => {
@@ -351,7 +439,7 @@ test('ui:debt --init writes the first list per folder and start counts, and refu
   assert.equal(run(root, '--init').code, 0);
   assert.deepEqual(files(root), ['chat.json', 'runs.json', 'start-counts.json']);
   const runs = JSON.parse(readFileSync(join(root, 'test/fixtures/ui-debt/runs.json'), 'utf8'));
-  assert.deepEqual(runs, { 'ui/public/runs/a.css': { '.a .btn': ['color', 'height'], '.my-pill': ['color'] } });
+  assert.deepEqual(runs, { 'ui/public/runs/a.css': { '.a .btn': ['color: red', 'height: 1px'], '.my-pill': ['color: red'] } });
   const start = JSON.parse(readFileSync(join(root, 'test/fixtures/ui-debt/start-counts.json'), 'utf8'));
   assert.deepEqual(start.counts, { chat: { outside: 1, local: 0 }, runs: { outside: 2, local: 1 } });
   assert.deepEqual(start.start, start.counts, 'the start and the first ceiling are the same');
@@ -377,7 +465,7 @@ test('ui:debt --prune removes stale entries and never adds one', () => {
   writeFileSync(join(root, 'ui/public/runs/a.css'), '.a .btn{height:1px;}.new .btn{height:3px;}');
   assert.equal(run(root, '--prune').code, 0);
   const runs = JSON.parse(readFileSync(join(root, 'test/fixtures/ui-debt/runs.json'), 'utf8'));
-  assert.deepEqual(runs, { 'ui/public/runs/a.css': { '.a .btn': ['height'] } });
+  assert.deepEqual(runs, { 'ui/public/runs/a.css': { '.a .btn': ['height: 1px'] } });
   writeFileSync(join(root, 'ui/public/runs/a.css'), '.new .btn{height:3px;}');
   run(root, '--prune');
   assert.deepEqual(files(root), ['start-counts.json'], 'an emptied folder has no file');
@@ -402,7 +490,7 @@ test('ui:debt --prune never raises a ceiling: an entry added by hand keeps the o
   writeFileSync(join(root, 'ui/public/runs/a.css'), '.a .btn{height:1px;}.new .btn{height:3px;}');
   const file = join(root, 'test/fixtures/ui-debt/runs.json');
   const list = JSON.parse(readFileSync(file, 'utf8'));
-  list['ui/public/runs/a.css']['.new .btn'] = ['height'];
+  list['ui/public/runs/a.css']['.new .btn'] = ['height: 3px'];
   writeFileSync(file, JSON.stringify(list));
   assert.equal(run(root, '--prune').code, 0);
   const start = JSON.parse(readFileSync(join(root, 'test/fixtures/ui-debt/start-counts.json'), 'utf8'));

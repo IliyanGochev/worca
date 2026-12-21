@@ -3,7 +3,7 @@
  "start": {
   "_root": {
    "outside": 0,
-   "local": 32
+   "local": 36
   },
   "actions": {
    "outside": 14,
@@ -15,7 +15,7 @@
   },
   "chat": {
    "outside": 79,
-   "local": 657
+   "local": 662
   },
   "design": {
    "outside": 47,
@@ -51,7 +51,7 @@
   },
   "marketplace": {
    "outside": 42,
-   "local": 88
+   "local": 96
   },
   "mcp-servers": {
    "outside": 1,
@@ -67,7 +67,7 @@
   },
   "new-run": {
    "outside": 29,
-   "local": 13
+   "local": 14
   },
   "projects": {
    "outside": 6,
@@ -75,7 +75,7 @@
   },
   "requirements": {
    "outside": 40,
-   "local": 113
+   "local": 114
   },
   "run-presets": {
    "outside": 0,
@@ -83,18 +83,18 @@
   },
   "runs": {
    "outside": 125,
-   "local": 447
+   "local": 448
   },
   "scheduled-runs": {
    "outside": 20,
-   "local": 174
+   "local": 175
   },
   "scripts": {
    "outside": 6,
    "local": 205
   },
   "settings": {
-   "outside": 93,
+   "outside": 97,
    "local": 57
   },
   "setup-assistant": {
@@ -102,7 +102,7 @@
    "local": 81
   },
   "shell": {
-   "outside": 159,
+   "outside": 161,
    "local": 81
   },
   "statistics": {
@@ -123,7 +123,7 @@
   },
   "ui-levels": {
    "outside": 11,
-   "local": 46
+   "local": 47
   },
   "workflows": {
    "outside": 88,
@@ -137,7 +137,7 @@
  "counts": {
   "_root": {
    "outside": 0,
-   "local": 32
+   "local": 36
   },
   "actions": {
    "outside": 14,
@@ -149,7 +149,7 @@
   },
   "chat": {
    "outside": 48,
-   "local": 644
+   "local": 649
   },
   "design": {
    "outside": 47,
@@ -185,7 +185,7 @@
   },
   "marketplace": {
    "outside": 41,
-   "local": 88
+   "local": 96
   },
   "mcp-servers": {
    "outside": 1,
@@ -201,7 +201,7 @@
   },
   "new-run": {
    "outside": 29,
-   "local": 13
+   "local": 14
   },
   "projects": {
    "outside": 6,
@@ -209,7 +209,7 @@
   },
   "requirements": {
    "outside": 40,
-   "local": 113
+   "local": 114
   },
   "run-presets": {
    "outside": 0,
@@ -217,14 +217,14 @@
   },
   "runs": {
    "outside": 66,
-   "local": 446
+   "local": 447
   },
   "scripts": {
    "outside": 6,
    "local": 205
   },
   "settings": {
-   "outside": 12,
+   "outside": 16,
    "local": 57
   },
   "setup-assistant": {
@@ -253,7 +253,7 @@
   },
   "ui-levels": {
    "outside": 0,
-   "local": 46
+   "local": 47
   },
   "workflows": {
    "outside": 88,

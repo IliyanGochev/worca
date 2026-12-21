@@ -79,7 +79,7 @@ const strayReport = [];   // { state, theme, sig, rule, text }
 // Beside STRAY_ROOTS: the same action selector as test/ui-catalogue-rulebook.test.mjs (keep both in step).
 const FOOT = ['.confirm-actions', '.stop-actions', '.add-project-actions', '.mode-foot', '.report-head-actions', '.publish-actions',
   '.shipit-actions', '.mv-editor-btns', '.viewer-actions', '[data-card-actions]'].map((s) => `${s} .btn`).concat('#plugin-modal-close', '#engine-setup-close').join(', ');
-const DEBT = JSON.parse(readFileSync(new URL('../test/fixtures/design-debt.json', import.meta.url), 'utf8'));
+const DEBT = JSON.parse(readFileSync(new URL('../test/fixtures/ui-debt/guide-rules.json', import.meta.url), 'utf8'));
 const SIZE_AUDIT = `(${auditSizes})(document.body, ${JSON.stringify({ ...SIZE_SPEC, debt: DEBT.fieldSizeOverrides })}, null)`;
 const SIZE_STATES = new Set(['settings-general', 'settings-runs', 'settings-tags', 'settings-ask', 'settings-guardrails', 'settings-memory', 'settings-presets',
   'settings-models', 'settings-models-jobs', 'projects', 'projects-detail', 'workspaces', 'schedules', 'stats', 'team-metrics']);

@@ -607,7 +607,7 @@ test('narrow layouts: the Progress numerals take the stat size, the facts block 
 });
 
 // Design system (docs/design-system.md): the guide's tables match style.css, and drift only shrinks.
-const DEBT = JSON.parse(readFileSync(join(ROOT, 'test/fixtures/design-debt.json'), 'utf8'));
+const DEBT = JSON.parse(readFileSync(join(ROOT, 'test/fixtures/ui-debt/guide-rules.json'), 'utf8'));
 const GUIDE = join(ROOT, 'docs/design-system.md');
 // `| \`--r-xs\` | 4px | …` and `| small | 28px | …` rows of the guide's tables.
 const guideRows = (text, re) => [...text.matchAll(re)].map((m) => [m[1], m[2]]);
@@ -691,7 +691,7 @@ function fieldOverrides() {
   }
   return [...out].sort();
 }
-test('fields: one 32px / 28px size; per-view size overrides only shrink (design-debt.json)', () => {
+test('fields: one 32px / 28px size; per-view size overrides only shrink (guide-rules.json)', () => {
   assert.equal(isFieldCompound('.wm-filters .select'), true);
   assert.equal(isFieldCompound('.step-config select:focus'), true);
   assert.equal(isFieldCompound('.ins-select'), false);
@@ -742,7 +742,7 @@ const PRESSED = /\[aria-pressed="true"\]|\.(?:on|active)(?![\w-])/;
 // The toggle's own fill only: the pressed state sits on the last compound, and a pseudo-element (a tab's underline,
 // a switch knob) or a descendant (a radio's mark inside a pressed choice) is not the toggle.
 const pressedFill = (s) => !/::?(?:before|after)(?![\w-])/.test(s) && PRESSED.test(lastCompound(s)) && !/\.(?:btn|nav)(?![\w-])/.test(s);
-test('no pressed toggle goes solid ink outside the button (design-debt.json)', () => {
+test('no pressed toggle goes solid ink outside the button (guide-rules.json)', () => {
   assert.equal(PRESSED.test('.x-chip.on'), true);
   assert.equal(PRESSED.test('.x-chip.on-dark'), false);
   assert.equal(PRESSED.test('.tab.active-tab'), false);
@@ -938,7 +938,7 @@ test('focus rings: no :focus rule (without -visible) draws an outline ring', () 
 // The same pattern as the button audit's typed-plus rule: "+" then a capitalised word ("+ Add", "+ Case", "+ Override").
 // "+N more" counters do not match (an uppercase letter followed by a space, not a lowercase letter).
 const TYPED_PLUS = /['"`>]\+ ?[A-Z][a-z]/;
-test('no typed "+" as an icon in a label (design-debt.json)', () => {
+test('no typed "+" as an icon in a label (guide-rules.json)', () => {
   assert.equal(TYPED_PLUS.test("button(doc, 'btn btn-sm', '+ Add server')"), true);
   assert.equal(TYPED_PLUS.test("chip.textContent = '+3 more'"), false);
   assert.equal(TYPED_PLUS.test('`+N more`'), false);
@@ -1021,7 +1021,7 @@ test('type: the guide\'s Type table is the :root --fs-* set; titles 1.25, the re
   assert.match(ALL.filter((r) => r.sel === 'button').map((r) => r.body).join(';'), /font:inherit/, 'a bare button takes its parent\'s step');
 });
 
-test('type: every px size in style.css is a step, 32px only on the Chat home hero (design-debt.json typeScale)', () => {
+test('type: every px size in style.css is a step, 32px only on the Chat home hero (guide-rules.json typeScale)', () => {
   ratchet(offScale(), DEBT.typeScale, 'off-scale font size');
 });
 
@@ -1039,7 +1039,7 @@ test('type: stat values 22, the page title 22, the Chat home hero 32 (22 under 7
 
 // D24: chart text is drawn as SVG 'font-size' attributes; slice 2 moves the three chart files onto the scale.
 const SVG_TYPE = /'font-size':\s*(?!(?:11|12|13|15|18|22)(?![\d.]))[\d.]+/;
-test('charts: the guide sets their heights and text steps; off-scale SVG text sizes only shrink (design-debt.json svgTypeScale)', () => {
+test('charts: the guide sets their heights and text steps; off-scale SVG text sizes only shrink (guide-rules.json svgTypeScale)', () => {
   assert.equal(SVG_TYPE.test("'font-size': 10.5,"), true);
   assert.equal(SVG_TYPE.test("'font-size': 11.5,"), true);
   assert.equal(SVG_TYPE.test("'font-size': 11,"), false);

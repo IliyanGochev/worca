@@ -38,7 +38,7 @@ export const BUTTON_SPEC = Object.freeze({
   // Where the three-word rule does not apply: the labels there come from agents or name a state ("Waiting for your answer").
   longLabelIn: ['.chat-widget-btns', '.chat-widgets-chip', '.chat-run-acts'],
   // .btn labels that still type "+" instead of icon(doc, 'plus'), exactly as shown; slice 3 emptied this
-  // (docs/design-system.md › Button). The static twin is DEBT.typedPlus in test/fixtures/design-debt.json.
+  // (docs/design-system.md › Button). The static twin is DEBT.typedPlus in test/fixtures/ui-debt/guide-rules.json.
   plusDebt: [],
 });
 
@@ -169,7 +169,7 @@ export function auditSurface(root, spec, env) {
 }
 
 /** Field, segmented and chip sizes (docs/design-system.md › Field, Segmented control, Chips). `spec.debt` holds the
- *  field selectors test/fixtures/design-debt.json still allows their own size; a field they match is skipped. */
+ *  field selectors test/fixtures/ui-debt/guide-rules.json still allows their own size; a field they match is skipped. */
 export const SIZE_SPEC = Object.freeze({
   // .tag-dim-key-small is the borderless key line under a cost tag's name (an editable caption, not a boxed field).
   fields: 'input[type="text"]:not(.tag-dim-key-small),input[type="number"],select,.input:not(.tag-dim-key-small),.select',

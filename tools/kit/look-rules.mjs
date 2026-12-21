@@ -85,6 +85,25 @@ function compoundsOf(sel) {
   return parts.map((c) => c.replace(/\[[^\]]*\]|::?[a-z-]+/g, (m) => (m[0] === '[' ? m : '')));
 }
 
+/**
+ * Rule 2: a class attribute selector names classes too. `[class~="btn"]` is `.btn`; a part match (`*=`, `^=`, `$=`,
+ * `|=`) or a whole-value match names every library class it can match. Returns the class names.
+ */
+export function attrClasses(attrs, lib = null) {
+  const out = [];
+  for (const a of attrs) {
+    const m = /^\[\s*class\s*([~*^$|]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]*))\s*(?:[is]\s*)?\]$/.exec(a);
+    if (!m) continue;
+    const op = m[1]; const v = m[2] ?? m[3] ?? m[4] ?? '';
+    if (op === '~=') { if (/^[\w-]+$/.test(v)) out.push(v); continue; }
+    if (op === '=') { out.push(...v.split(/\s+/).filter((c) => /^[\w-]+$/.test(c))); continue; }
+    if (!lib || !v) continue;
+    const hit = (c) => (op === '*=' ? c.includes(v) : op === '^=' ? c.startsWith(v) : op === '$=' ? c.endsWith(v) : c === v || c.startsWith(`${v}-`));
+    for (const c of lib.keys()) if (hit(c)) out.push(c);
+  }
+  return out;
+}
+
 /** `{ tag, id, classes, attrs }` of a compound. */
 function parse(compound) {
   const attrs = [...compound.matchAll(/\[[^\]]*\]/g)].map((m) => m[0]);
@@ -130,6 +149,8 @@ export const subjects = (selector) => subjectDetails(selector).map((d) => d.comp
 // ---- reading markup ----------------------------------------------------------------------------------------------
 const CONTROL_TAGS = new Set(['button', 'select', 'textarea', 'input', 'summary']);
 const CONTROL_ROLES = new Set(['button', 'tab', 'option', 'switch', 'menuitem']);
+/** Elements that are not controls but can be drawn as one: a class on them counts only when its rule draws a button (rule 7). */
+const LINK_TAGS = new Set(['a', 'label']);
 const TAGS = new Set(('a abbr article aside b blockquote button canvas caption code dd details dialog div dl dt em fieldset figure footer form ' +
   'h1 h2 h3 h4 h5 h6 header hr i iframe img input kbd label legend li main mark nav ol optgroup option p pre progress section select small span ' +
   'strong sub summary sup svg table tbody td textarea tfoot th thead time tr u ul').split(' '));
@@ -207,12 +228,26 @@ function objectClasses(objText) {
 }
 
 /**
+ * A class name held in a string constant of the same file (`const GO = 'btn go'`) is written in where a class context
+ * names the constant: `className = GO`, `class: GO`, `cls: GO`, `classList.add(GO)`. The rest of the reader then sees a literal.
+ */
+function withConstants(text) {
+  const consts = new Map();
+  for (const c of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(['"])([\w -]*)\2\s*[;,\n]/g)) consts.set(c[1], c[3]);
+  if (!consts.size) return text;
+  const lit = (name, whole) => (consts.has(name) ? `'${consts.get(name)}'` : whole);
+  return text
+    .replace(/(\b(?:className|class|cls)\s*(?::|=(?!=))\s*)([A-Za-z_$][\w$]*)(?=\s*[,;})\n])/g, (m, head, name) => head + lit(name, name))
+    .replace(/(\bclassList\.(?:add|toggle|replace)\(\s*)([A-Za-z_$][\w$]*)(?=\s*[,)])/g, (m, head, name) => head + lit(name, name));
+}
+
+/**
  * Every class string of one script or page, as `{ tokens, tag }`; `tag` is the control the string sits on, if any.
  * Class contexts only: `class="…"`, `className`, `class:`, `cls:`, `classList.add/toggle`, `setAttribute('class', …)`,
  * a string argument after a tag name, `createElement('button')` with its class, and local btn(…) / button(…) wrappers.
  */
 export function classStrings(source) {
-  const text = blankComments(source); const out = [];
+  const text = withConstants(blankComments(source)); const out = [];
   const add = (tokens, tag = null) => { if (tokens.length) out.push({ tokens, tag }); };
 
   // Markup in a page or a template string: <tag … class="…" … role="…">.
@@ -222,7 +257,8 @@ export function classStrings(source) {
     const attrs = m[2]; const cls = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attrs);
     if (!cls) continue;
     const role = /\brole\s*=\s*["']([a-z]+)["']/.exec(attrs)?.[1];
-    const tag = CONTROL_TAGS.has(m[1].toLowerCase()) ? m[1].toLowerCase() : (role && CONTROL_ROLES.has(role) ? `role:${role}` : null);
+    const low = m[1].toLowerCase();
+    const tag = CONTROL_TAGS.has(low) ? low : (role && CONTROL_ROLES.has(role) ? `role:${role}` : (LINK_TAGS.has(low) ? low : null));
     add(tokensOf(cls[1] ?? cls[2]), tag);
   }
   // className = …, class: …, cls: …
@@ -237,7 +273,7 @@ export function classStrings(source) {
     const lit = (a) => /^(['"])([a-z][a-z0-9]*)\1$/.exec(a ?? '')?.[2];
     const at = TAGS.has(lit(args[0])) ? 0 : (TAGS.has(lit(args[1])) ? 1 : -1);
     if (at < 0) continue;
-    const tag = lit(args[at]); const control = CONTROL_TAGS.has(tag) ? tag : null;
+    const tag = lit(args[at]); const control = CONTROL_TAGS.has(tag) || LINK_TAGS.has(tag) ? tag : null;
     const arg = args[at + 1] ?? '';
     const ternary = /\?(?![.?])/.test(arg.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, ''));
     if (/^['"`]/.test(arg) || ternary) add(literalsFrom(arg, 0, { topOnly: true, multiline: true }).flatMap(tokensOf), control);
@@ -292,7 +328,7 @@ const KIND_OF = (components) => new Map(components.map((c) => [c.id, c.kind]));
 export function markupIndex(files, components = COMPONENTS) {
   const lib = libraryClasses(components); const kinds = KIND_OF(components);
   const triggers = (t) => { const i = lib.get(t); return i && !i.scoped && BOXED_KINDS.has(kinds.get(i.component)); };
-  const beside = new Map(); const control = new Map(); const libOf = new Map(); const controlTag = new Map();
+  const beside = new Map(); const control = new Map(); const libOf = new Map(); const controlTag = new Map(); const link = new Map();
   const put = (map, key, value) => { if (!map.has(key)) map.set(key, new Set()); map.get(key).add(value); };
   for (const { file, text } of files) {
     for (const { tokens, tag } of classStrings(text)) {
@@ -300,11 +336,39 @@ export function markupIndex(files, components = COMPONENTS) {
       for (const t of tokens) {
         if (lib.has(t)) continue;
         if (trig.length) { put(beside, t, file); for (const l of trig) put(libOf, t, l); }
-        if (tag) { put(control, t, file); put(controlTag, t, tag); }
+        if (tag && LINK_TAGS.has(tag)) put(link, t, file);
+        else if (tag) { put(control, t, file); put(controlTag, t, tag); }
       }
     }
   }
-  return { beside, control, libOf, controlTag };
+  return { beside, control, libOf, controlTag, link };
+}
+
+// ---- inline styles -----------------------------------------------------------------------------------------------
+/** Paint properties: an inline style may size or place an element (a computed height, an icon's px), never paint it. */
+const PAINT = /^(?:background(?:-[a-z]+)*|color|border(?:-[a-z]+)*|font(?:-[a-z]+)*|box-shadow|letter-spacing|text-transform|outline(?:-[a-z]+)*)$/;
+const camelToKebab = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+/**
+ * Rule 8: paint set in an inline style, in markup (`style="…"`, `style: '…'`) or in script (`el.style.color = …`,
+ * `style.setProperty('color', …)`, `style.cssText = …`). `[{ file, selector: 'inline style', property, value, rule }]`.
+ */
+export function inlineLooks(files) {
+  const out = [];
+  // Only a fixed value: a colour that comes from data (a chart series, a user's pick) is content, not a look.
+  const push = (file, property, value) => { if (PAINT.test(property) && !/^background-(?:position|size|repeat|image)/.test(property) && !/\$\{|…/.test(value)) out.push({ file, selector: 'inline style', property, value: normValue(value), rule: 'inline', className: 'style', line: 0 }); };
+  const decl = (file, body) => { for (const [p, v] of declarations(body.replace(/\$\{[^}]*\}/g, '…'))) push(file, p, v); };
+  for (const { file, text } of files) {
+    const src = blankComments(text);
+    for (const m of src.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) decl(file, m[1] ?? m[2]);
+    for (const m of src.matchAll(/\bstyle\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)) decl(file, m[2]);
+    for (const m of src.matchAll(/\.style\.cssText\s*(?:\+)?=\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)) decl(file, m[2]);
+    const fixed = (v) => /^(['"`])([^'"`$]*)\1$/.exec(v.trim())?.[2] ?? null;
+    for (const m of src.matchAll(/\.style\.([a-zA-Z]+)\s*=(?!=)\s*([^;\n]+)/g)) { const v = fixed(m[2]); if (v != null) push(file, camelToKebab(m[1]), v); }
+    for (const m of src.matchAll(/\.style\.setProperty\(\s*['"]([a-z-]+)['"]\s*,\s*((['"`])[^'"`\n]*\3|[^,)\n]+)/g)) { const v = fixed(m[2]); if (v != null) push(file, m[1], v); }
+  }
+  const seen = new Set();
+  return out.filter((o) => { const k = debtKey(o); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // ---- finding offenders -------------------------------------------------------------------------------------------
@@ -315,6 +379,7 @@ const bySuffix = (components, word) => components.find((c) => c.id === (word ===
 function judge({ compound, standIn, left = [] }, ctx) {
   const { lib, byId, markup, components } = ctx;
   const p = parse(compound);
+  p.classes = [...new Set([...p.classes, ...attrClasses(p.attrs, lib)])];
   const baseOf = (component, classes) => classes.some((o) => { const j = lib.get(o); return j && !j.scoped && j.component === component; });
   const leftClasses = left.flatMap((l) => parse(l).classes);
   const own = p.classes.find((c) => {
@@ -330,6 +395,7 @@ function judge({ compound, standIn, left = [] }, ctx) {
     if (markup.control.has(c)) { const tag = [...(markup.controlTag.get(c) ?? [])][0] ?? 'button'; return { rule: 'control', component: byElement(components, tag) ?? byId.get('button') ?? null, className: c }; }
     const word = c.split('-').at(-1);
     if (NAMED_WORDS.has(word)) return { rule: 'named', component: bySuffix(components, word), className: c };
+    if (ctx.box && markup.link?.has(c)) return { rule: 'link', component: byId.get('button') ?? null, className: c };
   }
   return null;
 }
@@ -349,6 +415,29 @@ export function declarations(body) {
 }
 
 export const entryKey = (o) => `${o.file} | ${o.selector} | ${o.property}`;
+/** The list's key: the entry with its value, so a listed rule whose value changes is a new entry (the list freezes values). */
+export const debtKey = (o) => `${entryKey(o)}: ${o.value}`;
+const normValue = (v) => String(v).replace(/\s+/g, ' ').trim();
+
+const EMPTY_PAINT = /^(?:none|transparent|0|0px|inherit|initial|unset|currentcolor)$/i;
+const px = (v) => { const m = /^(-?[\d.]+)px$/.exec(v); return m ? Number(m[1]) : (v === '0' ? 0 : null); };
+/** The four sides of a padding shorthand, in px (null for a side that is not a px length). */
+const sides = (v) => { const s = normValue(v).split(' ').map(px); const [a, b = a, c = a, d = b] = s; return [a, b, c, d]; };
+/**
+ * Rule 7: a rule draws a button when it gives a control's shape: a fixed control height (24 to 44px; or such a min-height
+ * with no vertical padding), padding at the sides, a fill or a whole edge, and a corner. A link (`<a>`, `<label>`) whose
+ * class does that is a button drawn by hand. Rows and option cards (their height comes from vertical padding) are not.
+ */
+export function drawsBox(decls) {
+  const d = new Map(decls.map(([p, v]) => [p, normValue(v)]));
+  const fill = ['background', 'background-color'].some((p) => d.has(p) && !EMPTY_PAINT.test(d.get(p).split(' ')[0]));
+  const edge = d.has('border') && !/^(?:none|0)\b/.test(d.get('border'));
+  const corner = d.has('border-radius') && !/^0(?:px)?$/.test(d.get('border-radius'));
+  const pad = d.has('padding') ? sides(d.get('padding')) : [px(d.get('padding-top') ?? '0'), px(d.get('padding-inline') ?? d.get('padding-right') ?? '0'), px(d.get('padding-bottom') ?? '0'), px(d.get('padding-inline') ?? d.get('padding-left') ?? '0')];
+  const inControl = (v) => v != null && v >= 24 && v <= 44;
+  const tall = inControl(px(d.get('height') ?? '')) || (inControl(px(d.get('min-height') ?? '')) && !pad[0] && !pad[2]);
+  return tall && (pad[1] > 0 || pad[3] > 0) && (fill || edge) && corner;
+}
 
 /**
  * Offender = { file, selector, property, rule, component?, className, line }. `outside` holds a look set on a library
@@ -362,15 +451,16 @@ export function findOffenders({ sheets, markup, components = COMPONENTS, excepti
     if (isLibraryFile(sheet.file)) continue;
     for (const r of cssRules(sheet.text, { strict: true, file: sheet.file })) {
       const decls = declarations(r.body);
+      ctx.box = drawsBox(decls);
       for (const selector of splitList(r.sel)) {
         const verdict = subjectDetails(selector).map((d) => judge(d, ctx)).filter(Boolean);
-        for (const [property] of decls) {
+        for (const [property, rawValue] of decls) {
           let hit = null;
           if (TOKEN.test(property)) hit = { rule: 'token', component: null, className: property };
           else hit = verdict.find((v) => countsOn(property, v.component?.kind ?? 'control')) ?? null;
           if (!hit) continue;
-          const o = { file: sheet.file, selector, property, rule: hit.rule, className: hit.className, line: r.line, ...(hit.component ? { component: hit.component.id } : {}) };
-          const key = entryKey(o);
+          const o = { file: sheet.file, selector, property, value: normValue(rawValue), rule: hit.rule, className: hit.className, line: r.line, ...(hit.component ? { component: hit.component.id } : {}) };
+          const key = debtKey(o);
           if (found.has(key)) continue;
           const ex = exceptions.findIndex((e) => e.file === o.file && e.selector.replace(/\s+/g, ' ') === selector && e.properties.includes(property));
           if (ex >= 0) { usedExceptions.add(ex); continue; }

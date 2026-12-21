@@ -17,7 +17,10 @@ fails the build on a new violation. `tools/kit/registry.mjs` is the one descript
 **Detection rules** (what the check reads; the code is `tools/kit/look-rules.mjs`):
 1. Library files are `design-system/*.css` and `shell/self-hosted.css` (tokens and element reset). Every other part is feature CSS.
 2. The **subject** is the last compound of a selector. `:is()` and `:where()` are expanded, `:not()` and `:has()` are
-   ignored, and a state or pseudo-element counts as its element. `@media` is not part of an entry's identity. In a
+   ignored, and a state or pseudo-element counts as its element. A class attribute selector names classes too:
+   `[class~="btn"]` is `.btn`, and a part match (`[class*="btn-pri"]`, `^=`, `$=`, `|=`) names every library class it can
+   match. `@media` is not part of an entry's identity, but the value is: the same property with another value under
+   `@media` is its own entry. In a
    selector list each selector is its own entry, with spaces normalised. A subject with only shared state words (rule 5),
    or a bare `svg`, `span` or `*`, stands for the compound to its left when that one is a library control, field or
    chip: `.seg .on{background}` and `.x .btn svg{color}` are overrides.
@@ -29,6 +32,14 @@ fails the build on a new violation. `tools/kit/registry.mjs` is the one descript
 5. Shared state and utility words never make a class local: `is-*`, `has-*`, `on`, `active`, `open`, `sel`, `hidden`, `mono`, `muted`.
 6. **Token override:** feature CSS may not redefine `--r-*` or `--h-*`. Without this, `.run-head{--h-md:36px}` would
    resize every button there.
+7. **A link drawn as a button:** a class on an `<a>` or a `<label>` (`link`) whose rule gives a control's shape: a fixed
+   height from 24 to 44px (or such a min-height with no vertical padding), padding at the sides, a fill or a whole edge,
+   and a corner. A row or an option card, whose height comes from its vertical padding, is not a button.
+8. **Inline paint:** a fixed colour, fill, edge, font, shadow or outline in an inline style: `style="…"`, `style: '…'`,
+   `el.style.color = '…'`, `style.setProperty('color', '…')`, `style.cssText`. An inline style may size and place an
+   element (a computed height, an icon's px) and may carry a colour that comes from data (a chart series, a user's pick).
+9. **Focus rings are looks.** A feature's own `:focus-visible` outline is a look like any other: the library component's
+   ring is the one to use. The rings that features drew before the check sit on the list as debt.
 
 The look properties are height, min-height, padding, corner, colour, background, border, font, shadow and the like;
 `height`, `min-height` and `padding` count only on controls, fields and chips, not on surfaces (card, dialog, table,
@@ -36,22 +47,27 @@ row), which keep the card-padding check. Placement properties never count.
 
 **Reading markup.** A *class string* is read only in a class context, never from any string (`open`, `tab`, `card` and
 `switch` are also words): `class="…"` in HTML or a template string; `className`, `class:` or `cls:`;
-`classList.add/toggle`; `setAttribute('class', …)`; a string argument after a tag name. Every literal of a ternary or
+`classList.add/toggle`; `setAttribute('class', …)`; a string argument after a tag name. A class name held in a string
+constant of the same file (`const GO = 'btn go'`) is read where a class context names the constant. Every literal of a ternary or
 template counts, and only names that some stylesheet rule uses. For `control`, the JS shapes are: a tag literal as the
 first or second argument of **any** call, with the class in a later string or options object; `createElement('button')`
 with `.className =` on the same variable within 8 lines, or inside `Object.assign`; and a local `btn(…)` / `button(…)`
 wrapper, in any argument order. Nested CSS (a style rule inside a style rule) is not supported: the check throws on it
 instead of skipping it.
 
-**Known misses** (the check does not see these, so a review must): a plain `<a>` or `<label>` with a neutral name,
-styling by id, inline `style`, class names built at run time, CSS inside JS (shadow DOM), a look inherited from a
-parent, and a changed value on a selector that is already listed.
+**Known misses** (the check does not see these, so a review must): a link that looks like a button by other means than
+rule 7 (no corner, or a height from its padding), styling by id alone, class names built at run time from parts or held in
+another file, a colour computed in script, CSS inside JS (shadow DOM), and a look inherited from a parent.
 
 **How to run the checks.** A violation message names the file, the selector and the property, and says which library
 class to use instead. Run `node --test test/ui-library-look.test.mjs` for the check, `node --test
 test/ui-design-language.test.mjs` for the guide's tables and `node --test test/button-audit.test.mjs` for the button
 rules. Selectors that broke the rule before the check existed sit on a list that only shrinks
-(`test/fixtures/ui-debt/`, one file per feature): `npm run ui:debt` prints the counts per feature, `npm run ui:debt --
+(`test/fixtures/ui-debt/`, one file per feature, each entry with its value). The same folder holds the guide's own
+shrink-only lists (`guide-rules.json`: field size overrides, solid pressed toggles, the type scale), which
+`test/ui-design-language.test.mjs` reads; there is no other debt list. On a pull request the check also compares the
+lists with the base branch's: an entry that is new there (added by hand, swapped in for a fixed one, or with its value
+changed) fails, so the lists can only lose entries. `npm run ui:debt` prints the counts per feature, `npm run ui:debt --
 --prune` drops entries whose code is gone and lowers that feature's ceiling to what is left (a cleared feature cannot grow back), and `npm run ui:debt -- --move <old.css> <new.css>` follows a moved
 stylesheet. Never add an entry by hand and never regenerate the list to make a run pass; fix the CSS. A stale entry
 fails the test too, so a cleanup that removes a violation also removes its line. `npm run verify:styles` compares the
@@ -105,7 +121,7 @@ One scale, no half sizes. Use the tokens; never type a px size that is not a ste
 | `--fs-clock` | 64px | 1.1 | a chat widget card's clock, and nothing else |
 `--lh-body` is 1.5 and `--lh-title` is 1.25. A subsection or field label is 13px / 600. Relative sizes are allowed
 only for code inside text (`.92em`) and the workflow graph's zoom (`calc(… * var(--gv-scale))`). Drift that later
-slices remove is listed in `test/fixtures/design-debt.json` under `typeScale`; that list only shrinks.
+slices remove is listed in `test/fixtures/ui-debt/guide-rules.json` under `typeScale`; that list only shrinks.
 Sentence case everywhere: no UPPERCASE kickers (checked). Mono only for code, branches and diffs (ids only in
 tooltips), never for plain values such as "On · 356 runs" or "Synced 9 min ago".
 

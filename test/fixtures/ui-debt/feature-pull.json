@@ -1,13 +1,13 @@
 {
  "ui/public/feature-pull/feature-pull.css": {
-  ".feature-pick-row input[type=\"checkbox\"]:focus-visible": ["outline", "outline-offset"],
-  ".fp-chat-btn": ["background", "border", "border-radius", "color", "height", "padding"],
-  ".fp-chat-btn:focus-visible": ["outline", "outline-offset"],
-  ".fp-chat-btn:hover": ["background", "color"],
-  ".mention-item[aria-disabled=\"true\"]": ["color"],
-  ".mention-item[aria-disabled=\"true\"]:hover": ["background"],
-  ".sent-feature-head": ["background", "border", "border-radius", "color", "font", "padding"],
-  ".sent-feature-head:focus-visible": ["outline", "outline-offset"],
-  ".sent-feature-head:hover": ["background"]
+  ".feature-pick-row input[type=\"checkbox\"]:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".fp-chat-btn": ["background: var(--panel)", "border-radius: var(--r-xs)", "border: 1px solid var(--line-2)", "color: var(--ink-2)", "height: 28px", "padding: 0"],
+  ".fp-chat-btn:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".fp-chat-btn:hover": ["background: var(--hover)", "color: var(--ink)"],
+  ".mention-item[aria-disabled=\"true\"]": ["color: var(--ink-3)"],
+  ".mention-item[aria-disabled=\"true\"]:hover": ["background: transparent"],
+  ".sent-feature-head": ["background: transparent", "border-radius: var(--r-sm)", "border: 0", "color: inherit", "font: inherit", "padding: 7px 10px"],
+  ".sent-feature-head:focus-visible": ["outline-offset: 2px", "outline: 2px solid var(--ink)"],
+  ".sent-feature-head:hover": ["background: var(--hover)"]
  }
 }

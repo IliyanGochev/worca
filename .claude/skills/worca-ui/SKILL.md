@@ -75,5 +75,7 @@ node --test test/button-audit.test.mjs
 
 ## Know the misses
 
-The check does not see a plain `<a>` or `<label>` with a neutral name, styling by id, inline `style`, class names built
-at run time, CSS inside JS, an inherited look, or a changed value on a selector already listed. Review these by eye.
+The check does not see a link drawn as a button without a corner, styling by id alone, class names built at run time
+from parts, a colour computed in script, CSS inside JS, or an inherited look. Review these by eye. It does see a
+`[class~="btn"]` selector, a class held in a constant, a fixed colour in an inline style, a focus ring of your own (a
+focus ring is a look: use the component's), and a changed value on a listed rule.

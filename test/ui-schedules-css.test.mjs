@@ -75,7 +75,7 @@ test('the page part carries the boards\' values in tokens', () => {
   has('.sx-cal', ['position:absolute', 'width:340px', 'border:1px solid var(--line-2)', 'box-shadow:var(--shadow-pop)']);
   has('.sx-cal-wd', ['font-size:var(--fs-caption)']);
   libHas('design-system.css', '.day-cell', ['height:40px', 'border-radius:var(--r-lg)']);
-  // The picked day is a selected filter, not the board's solid ink (the house's pressed-toggle rule, design-debt.json).
+  // The picked day is a selected filter, not the board's solid ink (the house's pressed-toggle rule, guide-rules.json).
   libHas('design-system.css', '.day-cell[aria-pressed="true"]', ['border:1px solid var(--ink)', 'background:var(--field)', 'color:var(--ink)']);
   has('.sx-kv', ['grid-template-columns:minmax(0,160px) minmax(0,1fr)']);
   // Cards rest flat: the one shadow is the calendar's pop-over (the rail dot's ring is a 0-blur outline in --bg).
