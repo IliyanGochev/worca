@@ -1517,7 +1517,7 @@ Routing uses the hash only, so the query survives navigation.
 
 - **Inspector.** Hold Shift and move the pointer: the library component under it is outlined (the element itself or the nearest
   one around it, so the label of a button names the button) and the panel names its component, variant, size, shape,
-  tone and owner file, or says "not in the library". A line says what it measures: text size, weight and font, box
+  tone and owner file, or says "not in the library" behind an orange warning sign. A line says what it measures: text size, weight and font, box
   height and corner. It then lists every feature rule whose selector matches the component or the element under the
   pointer and sets a look property, as `property: value`, file and line. `@media` conditions are evaluated;
   `@container` conditions are shown as text. It says "set by", not "wins": the list is the rules that match, not the

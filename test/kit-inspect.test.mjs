@@ -78,6 +78,19 @@ test('the panel on a label: outlines the button, names it, says where the pointe
   insp.destroy();
 });
 
+test('outside the library the panel leads with an orange warning sign', async () => {
+  const { arm, tip, $, insp } = page();
+  arm($('plain'));
+  await tick();
+  const line = tip().querySelector('.off-lib');
+  assert.equal(line.textContent, '\u26A0 not in the library');
+  assert.equal(line.querySelector('.warn').getAttribute('aria-hidden'), 'true');
+  assert.match(insp.host.shadowRoot.querySelector('style').textContent, /\.warn \{ color: #f5a524/);
+  arm($('b')); await tick();
+  assert.equal(tip().querySelector('.off-lib'), null);
+  insp.destroy();
+});
+
 test('matchingRules: selector must match, @media is evaluated, @container comes back as text, bad selectors are skipped', () => {
   const { $, win } = page();
   const hits = matchingRules($('b'), RULES, win);

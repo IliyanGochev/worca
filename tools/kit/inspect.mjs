@@ -107,6 +107,7 @@ const STYLE = `
   padding: 8px 10px; border-radius: 6px; background: #1b1b1f; color: #f2f2f4; font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
 .tip b { font-weight: 600; }
 .tip .dim { color: #a0a0aa; }
+.tip .warn { color: #f5a524; font-weight: 700; }
 [hidden] { display: none !important; }
 `;
 
@@ -162,7 +163,11 @@ export function createInspector({ win = window, describe, components, loadRules 
       if (parts.length) b.append(`  ${parts.join(' · ')}`);
       if (info.owner) text(tip, `owner: ${info.owner}`, 'div', 'dim');
       if (shown !== target) text(tip, `pointer on: ${sig(target)}`, 'div', 'dim');
-    } else text(tip, 'not in the library');
+    } else {
+      const warn = text(tip, '', 'div', 'off-lib');
+      text(warn, '\u26A0', 'span', 'warn').setAttribute('aria-hidden', 'true');
+      warn.append(' not in the library');
+    }
     const m = measures(shown, win);
     if (m) text(tip, m, 'div', 'dim');
     if (Array.isArray(rules)) {
