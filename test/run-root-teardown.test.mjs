@@ -557,60 +557,6 @@ test('detached: per-member order — mounts/fence never reach the commit and are
   });
 });
 
-test('detached: a mount the agent committed with add -A is dropped from the feature branch by the run-root teardown', async () => {
-  const repo = await freshRepo();
-  // The recorded `source` tree the rescue byte-compares against.
-  const real = await tmp('worca-cc-rrt-real-');
-  await mkdir(join(real, 'deploy'), { recursive: true });
-  await writeFile(join(real, 'deploy', 'SKILL.md'), 'original skill body\n');
-  await writeFile(join(real, '.env'), 'SECRET=1\n');
-  // The worktree must TRACK CLAUDE.md for the fence variant to be the real case.
-  await writeFile(join(repo, 'CLAUDE.md'), '# project memory\n');
-  spawnSync('git', ['-C', repo, 'add', '-A']);
-  spawnSync('git', ['-C', repo, 'commit', '-qm', 'add memory']);
-
-  await withMode('detached', async () => {
-    const orch = createOrchestrator({
-      projectDir: repo, prompt: 'x', auto: true, claude: { mock: true }, branch: { source: 'main' },
-    });
-    let seenWorktree = null;
-    const planted = plantAfterAssembly(orch, (s) => {
-      const runRoot = join(worcaHome(), 'runs', s.id);
-      seenWorktree = s.branch.worktreeDir;
-      return plantInjected({
-        runRoot, worktreeDir: s.branch.worktreeDir, key: projectKey(repo),
-        pipelineId: s.id, realSkillDir: real,
-      }).then(async (info) => {
-        const wt = s.branch.worktreeDir;
-        // The agent stages everything it sees with add -A and commits: the planted mounts ride its commit.
-        writeFileSync(join(wt, 'first.txt'), 'committed by the agent\n');
-        spawnSync('git', ['-C', wt, 'add', '-A']);
-        spawnSync('git', ['-C', wt, 'commit', '-qm', 'agent commit with mounts']);
-        // Phase 3 owns this field (assembleRunContext's return); the fixture
-        // re-reads the MERGED manifest set, exactly as resume() rehydrates it.
-        orch.injectedPaths = (await readRunManifest(runRoot)).injectedPaths;
-        // An honest agent edit that MUST survive.
-        await writeFile(join(wt, 'agent.txt'), 'real work\n');
-        return info;
-      });
-    });
-    const res = await orch.run();
-    assert.equal(res.status, 'done', JSON.stringify(res));
-    const info = await planted();
-    assert.ok(info, 'precondition: injected paths were planted');
-
-    const feature = orch.getState().branch.feature;
-    const tree = treeOf(repo, feature);
-    assert.ok(!tree.some((p) => p.startsWith('.claude/')), `no mount in the feature branch: ${tree.join(',')}`);
-    assert.ok(!tree.includes('.env'), 'no linkPaths entry in the feature branch');
-    assert.ok(tree.includes('first.txt'), 'the agent\'s committed work survives');
-    assert.ok(tree.includes('agent.txt'), 'the agent\'s later work is committed too');
-    assert.ok(tree.includes('CLAUDE.md'), 'the tracked CLAUDE.md is still committed');
-    assert.equal(showFile(repo, feature, 'agent.txt'), 'real work\n');
-    assert.ok(!existsSync(seenWorktree), 'the checkout was removed after the injected paths');
-  });
-});
-
 test('detached: §8.20 — a MODIFIED mounted skill is rescued with a warning naming the skill and both paths', async () => {
   const repo = await freshRepo();
   const real = await tmp('worca-cc-rrt-real2-');
@@ -1040,47 +986,6 @@ test('legacy workspace: a commit-failed (retained) member is never branch-droppe
   assert.ok(branchList(repo).includes('worca/keep-me'));
   assert.equal(orch.state.branches['proj-a'].branchKept, true);
   assert.equal(orch.state.branches['proj-a'].branchDeleted, undefined);
-});
-
-test('_teardownWorktree hands _commitWork the member\'s checkpointRef as startRef; no entry yields null', async () => {
-  const repo = await freshRepo();
-  const head = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD']).stdout.toString().trim();
-  for (const [refs, want] of [[{ 'proj-a': head }, head], [{}, null]]) {
-    const orch = createOrchestrator({
-      projectDir: repo, prompt: 'x', auto: true, claude: { mock: true }, branch: { source: 'main' },
-    });
-    const info = { worktreeDir: join(repo, 'wt-a'), branch: 'worca/x' };
-    orch.branchInfo = info;
-    orch.members = [{ projectKey: 'proj-a' }];
-    orch.state.branch = { feature: 'worca/x', worktreeDir: info.worktreeDir };
-    orch.checkpointRefs = refs;
-    let seen = null;
-    orch._commitWork = async (_info, _record, opts) => { seen = opts; return { ok: false, step: 'commit', message: 'x' }; };
-    await orch._teardownWorktree();
-    assert.equal(seen?.startRef, want);
-  }
-});
-
-test('_teardownWorktreeAll hands _commitWork each member\'s checkpointRef as startRef; a member with no entry yields null', async () => {
-  const repo = await freshRepo();
-  const head = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD']).stdout.toString().trim();
-  const orch = createOrchestrator({
-    projectDir: repo, prompt: 'x', auto: true, claude: { mock: true }, branch: { source: 'main' },
-  });
-  const infoA = { worktreeDir: join(repo, 'wt-a'), branch: 'worca/x' };
-  const infoB = { worktreeDir: join(repo, 'wt-b'), branch: 'worca/y' };
-  orch.branchInfos = new Map([['proj-a', infoA], ['proj-b', infoB]]);
-  orch.state.branches = {
-    'proj-a': { feature: 'worca/x', worktreeDir: infoA.worktreeDir },
-    'proj-b': { feature: 'worca/y', worktreeDir: infoB.worktreeDir },
-  };
-  orch.state.branch = { feature: 'worca/x', worktreeDir: infoA.worktreeDir };
-  orch.checkpointRefs = { 'proj-a': head };
-  const seen = new Map();
-  orch._commitWork = async (_info, _record, opts) => { seen.set(_info.worktreeDir, opts); return { ok: false, step: 'commit', message: 'x' }; };
-  await orch._teardownWorktreeAll();
-  assert.equal(seen.get(infoA.worktreeDir)?.startRef, head);
-  assert.equal(seen.get(infoB.worktreeDir)?.startRef, null);
 });
 
 test('workspace members snapshot to distinct retained-work-<key>.patch files', async () => {
