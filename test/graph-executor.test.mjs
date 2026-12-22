@@ -5,11 +5,12 @@
 // Every fixture uses CUSTOM agent keys — no builtin name appears in this file.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { posix } from './helpers/posix-path.mjs';
+import { readPluginsLock, writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import {
   allocateOutputs, allocateVerdict, portIoBlock, changesInstruction, selectMode, taskSourcedPorts,
   expandsOutputPort, normalizeDecomposition, readDecomposition, resolveMockRole, readVerdict,
@@ -18,6 +19,8 @@ import {
 } from '../src/core/graph/executor.mjs';
 import { READ_WRITE_TOOLS, IMPLEMENTER_TOOLS, MEMORY_TOOLS } from '../src/core/phases.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { createGooseNormalizer } from '../src/core/engines/goose.mjs';
+import { createQwenNormalizer } from '../src/core/engines/qwen.mjs';
 
 // `store:'project'` allocations resolve under worcaHome() — MANDATORY isolation:
 // projects.mjs throws under node:test when WORCA_HOME is unset.
@@ -1041,6 +1044,37 @@ test('#1450 init guard: a premium [init] model nobody chose stops the spawn with
   assert.equal(seenEvents.find((e) => e.type === 'session')?.modelNote, 'Claude Code picked claude-fable-5-2 (premium).');
 });
 
+test('#1450 init guard: a plugin model whose env sets ANTHROPIC_MODEL is compared with that wire id', async () => {
+  // A Vertex-routed plugin model: no ANTHROPIC_BASE_URL, and Claude Code is started with the env's ANTHROPIC_MODEL.
+  const cur = pluginCurrentDir('vx-models');
+  mkdirSync(cur, { recursive: true });
+  writeFileSync(join(cur, 'worca-cc-plugin.json'), JSON.stringify({ name: 'vx-models', models: [{ id: 'vx-opus', label: 'VX Opus', env: {
+    CLAUDE_CODE_USE_VERTEX: '1', CLOUD_ML_REGION: '_', ANTHROPIC_VERTEX_PROJECT_ID: '_',
+    ANTHROPIC_VERTEX_BASE_URL: 'https://vertex.invalid/v1', ANTHROPIC_MODEL: 'claude-opus-5-5' } }] }));
+  writePluginsLock({ ...readPluginsLock(),
+    'vx-models': { repo: 'https://example.com/r', subdir: '', pinnedSha: 'x'.repeat(40), version: '1', enabled: true } });
+  const run = async (initModel) => {
+    let sentModel;
+    const c = ctx8({ node: { id: 'n_c', kind: 'agent', key: 'custom', config: {}, agentPrompt: 'x', tools: [] }, signal: new AbortController().signal,
+      claudeOpts: { mock: true, model: 'vx-opus', modelGuard: { requested: 'vx-opus', source: 'project', step: 'Plan', nodeId: 'n_c', stepKey: 'custom',
+        confirmed: [], premium: () => false, routed: () => false } } });
+    _testing.runClaude = async (opts) => new Promise((resolve, reject) => {
+      sentModel = opts.modelEnv?.ANTHROPIC_MODEL;
+      opts.onEvent({ type: 'session', sessionId: 's-1', model: initModel, init: true });
+      if (opts.signal.aborted) { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+      resolve({ text: 'done' });
+    });
+    try { return { err: await runAgentExecution(c).then(() => null, (e) => e), sentModel }; } finally { _testing.runClaude = null; }
+  };
+  const same = await run('claude-opus-5-5');
+  assert.equal(same.sentModel, 'claude-opus-5-5', 'the plugin env reached the spawn');
+  assert.notEqual(same.err?.errorClass, 'model_confirm');
+  const other = await run('claude-sonnet-5-5');
+  assert.equal(other.err?.errorClass, 'model_confirm');
+  assert.deepEqual(other.err.modelConfirm, { nodeId: 'n_c', stepKey: 'custom', model: 'claude-sonnet-5-5', requested: 'vx-opus', at: 'init' });
+  assert.equal(other.err.message, 'Plan asked for vx-opus (sent to Claude Code as claude-opus-5-5) but Claude Code started claude-sonnet-5-5.');
+});
+
 test('E4: a silent agent whose process tree is still working gets another idle window; an idle tree is stopped', async () => {
   const { noteSpawned } = await import('../src/core/agent-tree.mjs');
   // The spawn reports its pid as superviseSpawn does; it stays silent until aborted or until `doneAfter` ms.
@@ -1316,4 +1350,83 @@ test('E1/E8: a spawn that stopped to ask questions is not checked yet — the re
     const r = await runAgentExecution(c);
     assert.equal(r.verdict.missing, true, 'no verdict yet, and no throw');
   } finally { _testing.runClaude = null; rmSync(qf, { force: true }); }
+});
+
+// ── direction delivery stamp ─────────────────────────────────────────────────
+// onDirectionsDelivered fires once, when the MAIN agent's model first answers (or when the spawn resolves for an
+// engine that reports only at the end); never when the spawn fails without output; never throws into the stream.
+
+async function deliveryRun(events, { resolve = true, cb } = {}) {
+  let calls = 0;
+  const onDirectionsDelivered = cb || (() => { calls++; });
+  _testing.runClaude = async (opts) => {
+    for (const e of events) opts.onEvent(e);
+    if (!resolve) throw new Error('boom');
+    return { text: 'ok' };
+  };
+  try {
+    await runAgentExecution(ctx8({ onDirectionsDelivered })).catch(() => {});   // its outputs check is not the point
+  } finally { _testing.runClaude = null; }
+  return () => calls;
+}
+
+test('T4 onDirectionsDelivered fires once, on the first main-agent output', async () => {
+  const seenAt = [];
+  let inStream = 0;
+  _testing.runClaude = async (opts) => {
+    opts.onEvent({ type: 'session', sessionId: 's1' });
+    opts.onEvent({ type: 'text', text: 'hi', parentId: 'toolu_1' });   // a helper
+    opts.onEvent({ type: 'text', text: 'echo', from: 'user' });
+    opts.onEvent({ type: 'text', text: 'cli line', from: 'cli' });
+    seenAt.push(inStream);
+    inStream++;
+    opts.onEvent({ type: 'text', text: 'the answer', from: 'assistant' });
+    seenAt.push(inStream);
+    opts.onEvent({ type: 'tool', calls: [] });
+    return { text: 'ok' };
+  };
+  let calls = 0;
+  try {
+    await runAgentExecution(ctx8({ onDirectionsDelivered: () => { calls += 1; seenAt.push(`cb@${inStream}`); } })).catch(() => {});
+  } finally { _testing.runClaude = null; }
+  assert.equal(calls, 1);
+  assert.deepEqual(seenAt, [0, 'cb@1', 1], 'not before the main agent spoke, and exactly at its first output');
+});
+
+test('T4 tool and thinking from the main agent count; helper-only output waits for the resolve', async () => {
+  assert.equal((await deliveryRun([{ type: 'tool', calls: [] }]))(), 1);
+  assert.equal((await deliveryRun([{ type: 'thinking', text: 'hm' }]))(), 1);
+  assert.equal((await deliveryRun([{ type: 'text', text: 'x', from: 'other' }, { type: 'tool', parentId: 't1' }]))(), 1, 'at the resolve');
+});
+
+test('T4 a spawn that resolves with no streamed output still stamps once, at the resolve', async () => {
+  assert.equal((await deliveryRun([]))(), 1);
+});
+
+test('T5 no stamp when the spawn fails without model output', async () => {
+  assert.equal((await deliveryRun([{ type: 'session', sessionId: 's' }, { type: 'text', text: 'echo', from: 'user' }], { resolve: false }))(), 0);
+});
+
+// A provider failure printed as assistant text (Goose 1.54, Qwen) is the CLI talking, not the model: no stamp, though
+// the spawn then rejects. The fixtures are the engines' real recordings.
+test('T5 a provider error that Goose 1.54 or Qwen print as assistant text is not a delivery', async () => {
+  const fixture = (rel) => readFileSync(new URL(`./fixtures/${rel}`, import.meta.url), 'utf8').split('\n').filter(Boolean);
+  const goose = () => { const n = createGooseNormalizer({ sessionName: 's' }); return (l) => n.push(l); };
+  const qwen = () => { const n = createQwenNormalizer(); return (l) => n.push(l); };
+  for (const [file, push] of [['goose/provider-error-auth.jsonl', goose()], ['qwen/api-key-invalid.jsonl', qwen()]]) {
+    const events = fixture(file).flatMap((l) => push(l));
+    assert.ok(events.some((e) => e.type === 'text' && e.from === 'cli'), `${file}: the error text is the CLI's`);
+    assert.equal((await deliveryRun(events, { resolve: false }))(), 0, file);
+  }
+});
+
+test('T5 a throwing callback never fails the step or the stream', async () => {
+  let threw = 0;
+  _testing.runClaude = async (opts) => { opts.onEvent({ type: 'text', text: 'a' }); opts.onEvent({ type: 'text', text: 'b' }); return { text: 'ok' }; };
+  let res;
+  try {
+    res = await runAgentExecution(ctx8({ onDirectionsDelivered: () => { threw++; throw new Error('disk full'); } })).then(() => 'ok', (e) => e);
+  } finally { _testing.runClaude = null; }
+  assert.equal(threw, 1);
+  assert.ok(!/disk full/.test(String(res?.message || '')), 'the callback error never reaches the step');
 });

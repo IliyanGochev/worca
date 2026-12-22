@@ -92,10 +92,12 @@ const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', resolving: fals
 import { icon, runIcon, setRunButton, RUN_ICON } from './icons.mjs';
 import { subagentAliasLabel, subagentAliasTitle, roleOf, ROLE_LABELS, toolDecidesText } from '../../src/shared/model-roles.mjs';
 import { HELPER_JOBS } from '../../src/shared/model-jobs.mjs';
+import { reviewerStopSentence } from '../../src/shared/reviewer-stop-words.mjs';
 import { remoteOnlyNames } from './source-branch-picker.mjs';
 import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, DEFAULT_CHAT_SOURCE_BRANCH } from '../../src/shared/chat-source-branch.mjs';
 import { paintMarkedSelect } from './models/brand-marks.mjs';
-import { telemetrySlotHtml, paintTelemetry } from './run-telemetry-view.mjs';
+import { telemetrySlotHtml, paintTelemetry, fmtBytes } from './run-telemetry-view.mjs';
+import { addedExtrasName, extrasUploadName, uniqueExtrasNames } from '../../src/shared/extras-names.mjs';
 import { copyButton, copyFromButton, flashCopy, writeClipboard } from './copy-button.mjs';
 import { paintSessionsTab, sessionsTabVisible, sessionsBadge, sessionRowLine, sessionRowEl } from './run-sessions-view.mjs';
 import { logLineClass, logLineTime, serializeLog, cycleSeparatorBefore, newCycleState, projectLogRecord, isThinkingRec, thinkingExcerpt } from './log-line.mjs';
@@ -173,7 +175,7 @@ import { createMcpView, mountProjectMcp, paintMcpResolution, paintAskMcpBlock, s
 import { createAskPanel } from './ask-panel.mjs';
 import { pageChips, pageScopeOf } from './ask-page-chips.mjs';
 import { createAskSide, sideTier } from './ask-side.mjs';
-import { ATTACH_MAX_MESSAGE_BYTES } from './attach-files.mjs';
+import { ATTACH_MAX_MESSAGE_BYTES, bytesToBase64, canReadFile, sameFile } from './attach-files.mjs';
 // worca Chat P2: the receipt, stop and pull-request cards (registered below, before the chat mounts).
 import { registerChatActionCards, refreshChatPrWatch } from './chat/action-cards.mjs';
 import { registerScopeSwitchCard } from './chat/scope-switch-card.mjs';
@@ -433,7 +435,7 @@ import { renderAgreementAsk, AGREEMENT_TITLE, AGREEMENT_CHIP } from './requireme
 import { renderReleaseRow } from './history/release-row.mjs';
 import { renderGateCard, gateTitle } from './ask/gate-card.mjs';
 import { renderRecoveryCard, recoveryTitle } from './ask/recovery-card.mjs';
-import { questionFocusTarget, plainFormDrawn, ownHead } from './ask/card-chrome.mjs';
+import { questionFocusTarget, plainFormDrawn, ownHead, errLine } from './ask/card-chrome.mjs';
 import { installInputMode } from './input-mode.mjs';
 import { noteAnswer, forgetAnswer } from './ask/answer-receipt.mjs';
 import { renderChecklistGroups } from './runs/review-checklists.mjs';
@@ -1919,6 +1921,11 @@ function handleServerMessage(msg) {
       const gone = new Set(msg.removedRunIds);
       dropParkedRuns((e) => gone.has(e.runId));
     }
+    // A resume that lost the claim never ran: the server withdrew its entry, so the card (still `starting`) goes too.
+    if (Array.isArray(msg.withdrawnRunIds) && msg.withdrawnRunIds.length) {
+      const lost = new Set(msg.withdrawnRunIds);
+      dropParkedRuns((e) => lost.has(e.runId), { anyStatus: true });
+    }
     // The Archived feed, once loaded, goes stale on the same change: reloadRunsHistory refetches it while the Runs
     // page is open; elsewhere it is dropped so the next Archived paint fetches afresh. Neither list is reloaded
     // there, so neither may decide a remembered run is gone until it is (#1566).
@@ -2622,10 +2629,10 @@ function dropSupersededPaused(r) {
 // An archived or deleted run's parked (paused / interrupted) live copies leave this tab's runs Map, as the server's
 // leave its (dropParkedEntries, ui/server.mjs): buildRunsModel lists every live row, so one left behind stays in
 // Running as a ghost card. `drop(e)` picks the entries; the caller repaints.
-function dropParkedRuns(drop) {
+function dropParkedRuns(drop, { anyStatus = false } = {}) {
   let n = 0;
   for (const [id, e] of runs) {
-    if ((e.status !== 'paused' && e.status !== 'interrupted') || !drop(e)) continue;
+    if ((!anyStatus && e.status !== 'paused' && e.status !== 'interrupted') || !drop(e)) continue;
     alerts.onResolved(alertRun(e));
     runs.delete(id);
     if (state.selectedRunId === id) state.selectedRunId = '';
@@ -3097,6 +3104,8 @@ function onState(r, msg) {
   if (typeof msg.startedBy === 'string' && msg.startedBy) r.startedBy = msg.startedBy;
   // Who stopped / paused / resumed it (run-harness _recordAction), on every state snapshot.
   if (msg.lastAction === null || (msg.lastAction && typeof msg.lastAction.by === 'string')) r.lastAction = msg.lastAction;
+  // The reviewer ended the run: its reason (null once a state frame says there is none).
+  if (msg.reviewStop === null || (msg.reviewStop && typeof msg.reviewStop.reason === 'string')) r.reviewStop = msg.reviewStop;
   // Mirror the on-disk pipeline short id the orchestrator stamps onto state.id
   // after createPipeline. The server captures the same field (ui/server.mjs
   // wireRun); without this the run model only ever gets a pipelineId from the
@@ -5742,6 +5751,16 @@ const cloneLogViewSeg = () => {
 // the person opened stays open. Per row; a History refetch re-projects its records and collapses them again.
 const expandedThinking = new WeakSet();
 
+// Paint an OPENED row's text as markdown through the page's sanitised pipeline. Until the bundle is ready (or if it
+// fails) the plain text stays; once ready the row upgrades in place, if it is still attached and still open.
+function paintThinkingText(textEl, rec) {
+  if (textEl.dataset.md === '1') return;
+  if (bindMarkdown(textEl, rec.text)) { textEl.dataset.md = '1'; return; }
+  void bindMarkdownReady().then((ok) => {
+    if (ok && textEl.isConnected && expandedThinking.has(rec)) paintThinkingText(textEl, rec);
+  });
+}
+
 function buildThinkingBody(rec) {
   const body = document.createElement('div');
   body.className = 'log-thinking-body';
@@ -5754,6 +5773,7 @@ function buildThinkingBody(rec) {
   text.textContent = String(rec.text ?? '');
   body.append(note, text);
   body.hidden = !expandedThinking.has(rec);
+  if (!body.hidden) paintThinkingText(text, rec);
   return body;
 }
 
@@ -5781,6 +5801,7 @@ function buildThinkingMsg(rec) {
     body.hidden = !open;
     head.setAttribute('aria-expanded', String(open));
     if (open) expandedThinking.add(rec); else expandedThinking.delete(rec);
+    if (open) paintThinkingText(body.querySelector('.log-thinking-text'), rec);
   });
   msg.append(head, body);
   return msg;
@@ -6759,9 +6780,9 @@ function renderWorkflowBody(r, panel, pq) {
   body.appendChild(ta);
   const foot = document.createElement('div'); foot.className = 'qpanel-foot';
   const mk = (cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; return b; };
-  const cancel = mk('qcancel wf-cancel', 'Cancel run');
-  const revise = tagLevel(mk('qopen wf-revise', 'Revise'), 'advanced');
-  const send = mk('qopen wf-send', 'Send'); send.hidden = true;
+  const cancel = mk('btn btn-danger wf-cancel', 'Cancel run');
+  const revise = tagLevel(mk('btn wf-revise', 'Revise'), 'advanced');
+  const send = mk('btn wf-send', 'Send'); send.hidden = true;
   const accept = mk('btn btn-primary wf-accept', 'Accept & run');
   accept.dataset.qpanelSubmit = '';
   accept.dataset.busyLabel = 'Starting…';                 // A31: setPanelBusy's primary swap reads it
@@ -7103,7 +7124,8 @@ function submitAnswer(r, panel = null) {
 // Returns TRUE only when the POST came back 200 — the workflow panel's Revise
 // echo is recorded off that, so a failed send never claims a round the server
 // never saw. `onFail(reason)` hears why a non-422 failure did not land (a step
-// card says it, shaper-cards D13).
+// card says it, shaper-cards D13). With no `onFail`, the run's panels show the reason
+// themselves, as a "Not sent" line (showAnswerNotTaken).
 async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   if (!r || !r.pendingQuestion) { if (onFail) onFail('this run is not waiting for an answer'); return false; }
   // Re-entrancy guard: an answer is already in flight for this run. Without
@@ -7118,6 +7140,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   noteAnswer(runId, r.pendingQuestion, payload);
 
   setPanelBusy(r, true);
+  showAnswerNotTaken(r, '');
   r._answering = true;
 
   try {
@@ -7151,7 +7174,8 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
       r._answering = false;
       setPanelBusy(r, false);
       onLog(r, { source: 'ui', level: 'error', text: `answer failed: ${err.error || res.status}`, ts: Date.now() });
-      if (onFail) onFail((err && err.error) || `the server answered ${res.status}`);
+      const reason = (err && err.error) || `the server answered ${res.status}`;
+      if (onFail) onFail(reason); else showAnswerNotTaken(r, reason);
       return false;
     }
     // 200: keep pendingQuestion; wait for the next phase/state to confirm resume.
@@ -7161,7 +7185,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
     r._answering = false;
     setPanelBusy(r, false);
     onLog(r, { source: 'ui', level: 'error', text: `answer error: ${e.message}`, ts: Date.now() });
-    if (onFail) onFail('the server could not be reached');
+    if (onFail) onFail('the server could not be reached'); else showAnswerNotTaken(r, 'the server could not be reached');
     return false;
   }
 }
@@ -7189,6 +7213,20 @@ function qpanelsFor(r) {
   const chat = CHAT_QPANELS.get(r.runId);
   if (chat) out.push(...chat);
   return out;
+}
+
+// The "Not sent: <reason>" line (the step cards' errLine) on every panel of a run whose answer was refused and
+// whose caller says nothing itself. Clears the old line first; an empty reason only clears.
+function showAnswerNotTaken(r, reason) {
+  for (const panel of qpanelsFor(r)) {
+    panel.querySelectorAll('[data-answer-err]').forEach((el) => el.remove());
+    if (!reason) continue;
+    const line = errLine(document);
+    line.dataset.answerErr = '';
+    line.textContent = `Not sent: ${reason}`;
+    line.hidden = false;
+    panel.append(line);
+  }
 }
 
 // Disable/enable the panels' interactive controls and reflect a "Resuming…"
@@ -7339,7 +7377,7 @@ function onError(r, msg) {
 // Form: source toggle, file loading
 // ---------------------------------------------------------------------------
 // The Plan source (plan 03 C11, docs/runs.md "Build from a plan"): where the plan is, and the request beside it.
-const planPane = createPlanPane(document, { fetchJson: (u) => fetch(u).then((r) => (r.ok ? r.json() : null)) });
+const planPane = createPlanPane(document, { fetchJson: (u) => fetch(u).then((r) => (r.ok ? r.json() : null)), onListChange: () => renderExtrasPills() });
 if (el.planPane) el.planPane.appendChild(planPane.el);
 const planRequestEl = planPane.el.querySelector('[data-plan-request]');
 
@@ -7371,10 +7409,11 @@ function syncSourceToggle() {
   el.markdownPane.classList.toggle('hidden', plugin || val !== 'markdown');
   if (el.planPane) el.planPane.classList.toggle('hidden', plugin || val !== 'plan');
   if (el.pluginSourcePane) el.pluginSourcePane.classList.toggle('hidden', !plugin);
-  refreshMentionHighlights();
+  renderExtrasPills();
   void refreshPlanRefusal();
 }
 el.sourceRadios.forEach((r) => r.addEventListener('change', syncSourceToggle));
+for (const t of ['change', 'input', 'click']) planPane.el.addEventListener(t, () => renderExtrasPills());
 
 // Segmented Task-source toggle. The .seg buttons are the visible control; the
 // hidden radios (input[name="source"]) remain the source of truth read at submit.
@@ -7737,26 +7776,38 @@ el.mdFile.addEventListener('change', async () => {
 // Selected extra files live in this array, not in the <input>: a FileList is
 // read-only, and both per-file removal and re-picking the same file after a
 // removal need mutable state. The input is only the OS picker trigger.
+// Each entry is { file, name }: the name is fixed when the file is added, and is the one uploaded.
 let extrasFiles = [];
 // The files ride base64 in the POST /api/run body, whose JSON window (ui/server.mjs) is sized for one
 // chat message's attachments; a pick past it is refused here with a clear note, not the parser's bare 413.
 const EXTRAS_MAX_BYTES = ATTACH_MAX_MESSAGE_BYTES;
 let extrasRefusal = '';   // the last pick's refusal, shown in the note until the list changes again
 
+/** The names the run will give the picked files: the names fixed when they were added, then what the server's writeExtras
+ *  computes from the same list. The plan's picked files are reserved while the Source is "plan" (the plan copy's own
+ *  name is not: the form has no sha256). */
+function shownExtrasNames() {
+  const src = (el.sourceRadios.find((r) => r.checked) || {}).value || 'prompt';
+  const plan = src === 'plan' && !state.activePluginSource ? planPane.value() : null;
+  const reserved = Array.isArray(plan?.files) ? plan.files : [];
+  return uniqueExtrasNames(extrasFiles.map((e) => e.name), reserved);
+}
+
 function renderExtrasPills() {
   el.extrasPills.textContent = '';
   el.extrasPills.hidden = extrasFiles.length === 0;
-  for (const f of extrasFiles) {
+  const shown = shownExtrasNames();
+  for (const [i, f] of extrasFiles.entries()) {
     const pill = document.createElement('span');
     pill.className = 'extra-pill';
     const name = document.createElement('span');
     name.className = 'extra-pill-name';
-    name.textContent = f.name;
-    name.title = f.name;
+    name.textContent = shown[i];
+    name.title = `${shown[i]} · ${fmtBytes(f.file.size) || '0 B'}`;
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'extra-pill-x';
-    x.setAttribute('aria-label', `Remove ${f.name}`);
+    x.setAttribute('aria-label', `Remove ${shown[i]}`);
     x.append(icon(document, 'x', 12));
     x.addEventListener('click', () => {
       extrasFiles = extrasFiles.filter((e) => e !== f);
@@ -7773,19 +7824,40 @@ function renderExtrasPills() {
   refreshMentionHighlights();
 }
 
+// Picks are applied one after another: a pick whose same-name file may be unreadable is checked first (canReadFile), and
+// a later pick or a Start waits for it. extrasQueued counts the picks not finished, so an idle pick is applied at once.
+let extrasAdding = Promise.resolve();
+let extrasQueued = 0;
+
+async function addPickedExtras(picked) {
+  try {
+    const refused = [];
+    for (const f of picked) {
+      let target = extrasFiles.find((e) => sameFile(e.file, f)) || null;
+      if (!target) {
+        // An edited file picked again: the earlier pick of that name can no longer be read, so the new one replaces it.
+        for (const e of extrasFiles) {
+          if (e.file.name === f.name && !(await canReadFile(e.file))) { target = e; break; }
+        }
+      }
+      const at = target ? extrasFiles.indexOf(target) : -1;   // found again: it may have been removed meanwhile
+      const othersBytes = extrasFiles.reduce((n, e, i) => (i === at ? n : n + e.file.size), 0);
+      if (othersBytes + f.size > EXTRAS_MAX_BYTES) { refused.push(f.name); continue; }
+      if (at >= 0) extrasFiles[at] = { file: f, name: extrasFiles[at].name };   // newest wins, the name stays
+      else extrasFiles.push({ file: f, name: addedExtrasName(extrasFiles.map((e) => e.name), extrasUploadName(f.name, extrasFiles.length)) });
+    }
+    if (refused.length) extrasRefusal = `Not added: ${refused.join(', ')}. Extra files are limited to ${EXTRAS_MAX_BYTES / (1024 * 1024)} MB in total.`;
+    try { renderExtrasPills(); } catch { /* a failed paint must not stall the picks queued behind this one */ }
+  } finally {
+    extrasQueued -= 1;
+  }
+}
+
 el.extras.addEventListener('change', () => {
   const picked = el.extras.files ? [...el.extras.files] : [];
-  const refused = [];
-  for (const f of picked) {
-    const at = extrasFiles.findIndex((e) => e.name === f.name);
-    const othersBytes = extrasFiles.reduce((n, e, i) => (i === at ? n : n + e.size), 0);
-    if (othersBytes + f.size > EXTRAS_MAX_BYTES) { refused.push(f.name); continue; }
-    if (at >= 0) extrasFiles[at] = f; // same name re-picked: newest wins
-    else extrasFiles.push(f);
-  }
-  if (refused.length) extrasRefusal = `Not added: ${refused.join(', ')}. Extra files are limited to ${EXTRAS_MAX_BYTES / (1024 * 1024)} MB in total.`;
   el.extras.value = ''; // so picking the same file again still fires `change`
-  renderExtrasPills();
+  extrasQueued += 1;
+  extrasAdding = extrasQueued > 1 ? extrasAdding.then(() => addPickedExtras(picked)) : addPickedExtras(picked);
 });
 
 // #687: a started (or scheduled) run takes its TASK with it — title, prompt, markdown, the loaded
@@ -7952,7 +8024,7 @@ function applyMention(name) {
 
 function refreshMentionPopup(ta) {
   const tok = mentionTokenAt(ta);
-  const names = extrasFiles.map((f) => f.name);
+  const names = shownExtrasNames();
   if (!tok || !names.length) return closeMentionPopup();
   const q = tok.token.toLowerCase();
   // Prefix matches first, then substring matches — both case-insensitive.
@@ -8064,8 +8136,7 @@ let mentionIndex = { byFirstChar: new Map() };
 
 function rebuildMentionIndex() {
   const byFirstChar = new Map();
-  for (const f of extrasFiles) {
-    const n = f && f.name;
+  for (const n of shownExtrasNames()) {
     if (!n) continue;
     const bucket = byFirstChar.get(n[0]);
     if (bucket) bucket.push(n); else byFirstChar.set(n[0], [n]);
@@ -8295,19 +8366,19 @@ function fileToBase64(file) {
   });
 }
 
-// Collect the selected extra files as [{ name, dataBase64 }] for upload.
+// Collect the selected extra files as { extras: [{ name, dataBase64 }] } for upload, each under the name its pill
+// shows, or { unreadable: shownName } for the first file that can no longer be read (edited on disk after the pick).
 async function collectExtras() {
-  const files = [...extrasFiles];
+  const shown = shownExtrasNames();
   const out = [];
-  for (const f of files) {
+  for (const [i, e] of [...extrasFiles].entries()) {
     try {
-      const dataBase64 = await fileToBase64(f);
-      out.push({ name: f.name, dataBase64 });
+      out.push({ name: shown[i], dataBase64: bytesToBase64(new Uint8Array(await e.file.arrayBuffer())) });
     } catch {
-      /* skip unreadable file */
+      return { unreadable: shown[i] };
     }
   }
-  return out;
+  return { extras: out };
 }
 
 // ---------------------------------------------------------------------------
@@ -16462,7 +16533,7 @@ el.form.addEventListener('submit', async (e) => {
     cardAlert(newFormCard(), { title: scheduling ? 'Not scheduled' : 'Run not started', detail });
     return { ok: false };
   };
-  const submittedTask = snapshotTask();   // #687: cleared once the server accepts it
+  let submittedTask = snapshotTask();   // #687: cleared once the server accepts it
 
   await withButton(el.startBtn, async () => {
     // Guard the whole in-flight window: applyBudgetToNewView also drives
@@ -16473,12 +16544,15 @@ el.form.addEventListener('submit', async (e) => {
     if (el.startMore) el.startMore.disabled = true;
     // Upload the selected extra files' bytes; the server writes them to a temp
     // dir and the orchestrator copies them into the pipeline's extras/ folder.
-    let extras = [];
-    try {
-      extras = await collectExtras();
-    } catch {
-      extras = [];
+    await extrasAdding;   // a pick still being checked lands first; the task sent is the list as it then is
+    submittedTask = { ...submittedTask, extras: [...extrasFiles] };   // typed fields stay as sent; only the list is refreshed
+    const collected = await collectExtras();
+    if (collected.unreadable) {
+      startSubmitInFlight = false;
+      if (el.startMore) el.startMore.disabled = false;
+      return notStarted(`Could not read the attached file "${collected.unreadable}". Attach it again or remove it.`);
     }
+    const extras = collected.extras;
     if (extras.length) body.extras = extras;
 
     try {
@@ -17219,13 +17293,25 @@ function setSettingsLoadMsg(text) {
   else if (el.modelsJobsMsg && el.modelsJobsMsg.textContent.startsWith('Could not load settings: ')) reportStatus(el.modelsJobsMsg, 'form-msg', '');
 }
 
+// A card with unsaved edits is left as it is (the Away card's rule): a settings-changed from another
+// card, tab or the CLI must not redraw it from stored values or mark it clean. Only the load path
+// asks: a card's own save repaints through postSettingsCard's `paint`, while its tracker is still dirty.
+// `whenEdited` refreshes what the page reads from the stored values outside the card's own fields.
+// A paint that awaits before it writes gets `stillClean` and asks again after the await: the person may
+// have typed in the card meanwhile.
+function paintUnlessEdited(saveId, paint, whenEdited = null) {
+  const stillClean = () => !settingsCardDirty(saveId)?.isDirty();
+  if (!stillClean()) return whenEdited?.();
+  return paint(stillClean);
+}
+
 async function loadSettings() {
   if (!el.settingsRoot) return;
   try {
     const res = await fetch('/api/settings');
     const data = await safeJson(res);
     if (!res.ok) { setSettingsLoadMsg(data.error || `HTTP ${res.status}`); return; }
-    paintSettings(data);
+    paintUnlessEdited('settingsSave', () => paintSettings(data));
     paintTheme(data.theme);
     paintScreensaver(data.screensaver);
     levelCtl.confirm(data.uiLevel);
@@ -17238,28 +17324,28 @@ async function loadSettings() {
     if (currentView() === 'settings') void paintSetupSummary(document, document.getElementById('setupSummary'), proxyFetchJson);
     if (el.aboutUpdateCheck) el.aboutUpdateCheck.checked = data.updateCheck !== false;
     void refreshVersionStatus();
-    paintBudgetSettings(data);
-    paintAskSettings(data);
-    paintScheduleSettings(data);
-    paintTagDimsSettings(data);
+    paintUnlessEdited('budgetSave', () => paintBudgetSettings(data));
+    paintUnlessEdited('askLimitsSave', () => paintAskSettings(data), () => { setChatSummariesPref(data.chat); void paintAskEngine(data); });
+    paintUnlessEdited('schedDefaultsSave', () => paintScheduleSettings(data));
+    paintUnlessEdited('tagDimsSave', () => paintTagDimsSettings(data));
     paintNightSettings(data);
-    paintSyncSettings(data);
-    paintNetworkWaitSettings(data);
-    paintRunLimitsSettings(data);
-    paintSmartNamingSettings(data);
+    paintUnlessEdited('syncDefaultsSave', () => paintSyncSettings(data));
+    paintUnlessEdited('networkWaitSave', () => paintNetworkWaitSettings(data));
+    paintUnlessEdited('runLimitsSave', () => paintRunLimitsSettings(data));
+    paintUnlessEdited('smartNamingSave', () => paintSmartNamingSettings(data));
     paintMemoryModelLink(data);
-    paintActionsSettings(data);
-    paintE2bSettings(data);
-    paintDebugSpawnSettings(data);
+    paintUnlessEdited('act-save', () => paintActionsSettings(data), () => setPreviewPortGate(data));
+    paintUnlessEdited('e2b-settings-save', () => paintE2bSettings(data));
+    paintUnlessEdited('debugSpawnSave', () => paintDebugSpawnSettings(data));
     paintKeepAwakeRow(data.keepAwake !== false);
-    paintPrSettings(data);
+    paintUnlessEdited('prSettingsSave', () => paintPrSettings(data));
     paintChatLinksSettings(data);
     syncRunEngine(data);
-    await paintWorkspaceScanModelsSettings(data);
+    await paintUnlessEdited('wsScanModelsSave', (stillClean) => paintWorkspaceScanModelsSettings(data, stillClean));
     paintBudgetReadout();
     paintTeamCapsReadout();                 // team policy (design board 7): each home's caps, read-only
     refreshBudget();
-    paintChatSettings(data.chat);
+    paintUnlessEdited('chatSettingsSave', (stillClean) => paintChatSettings(data.chat, stillClean));
     paintCredentials();
     void paintExtensionInstall();
     void paintExtensionPairings();
@@ -17421,13 +17507,14 @@ function pairRequestResolved(requestId) {
   if (pairPromptUncovered(requestId)) el.confirmCancel.click();
 }
 
-async function paintChatSettings(prefs) {
+async function paintChatSettings(prefs, stillClean = () => true) {
   if (!el.chatSettingsHost) return;
   let channels = [];
   try {
     const cs = await safeJson(await fetch('/api/chat/status'));
     channels = cs.channels || [];
   } catch { /* render prefs-only */ }
+  if (!stillClean()) return;
   el.chatSettingsHost.replaceChildren(renderChatSettings({ prefs, channels }));
   settingsCardPainted('chatSettingsSave');
 }
@@ -18285,7 +18372,6 @@ async function snPaintCost(naming) {
     if (c && typeof c.estimatedUsd === 'number') out.textContent = `${model}About 300 tokens in, 30 out: ≈ $${c.estimatedUsd.toFixed(5)} per suggestion. ${base}`;
     else if (model) out.textContent = `${model}${base}`;
   }
-  settingsCardPainted('smartNamingSave');
 }
 /** Settings › Memory's link to the Defragment model. A defragment run takes its run engine's own "Memory defragment"
  *  job (orchestrator.mjs defragSlotPair): the line names that harness's Helper jobs when it has the job. A harness
@@ -18630,9 +18716,10 @@ async function testModelRow(id, btn) {
 
 // ---- Settings › Runs › Workspaces: the models every scan starts with (D17). Create workspace
 // can change them for one scan; Re-scan uses them.
-async function paintWorkspaceScanModelsSettings(data) {
+async function paintWorkspaceScanModelsSettings(data, stillClean = () => true) {
   if (!document.getElementById('wsScanModel')) return;
   wsScanCatalog = await fetchTitleModelCatalog();
+  if (!stillClean()) return;
   wsScanData = data || {};
   wsScanEngineTouched = false;
   const pick = scanModelsFrom(data);
@@ -18996,7 +19083,7 @@ async function deletePluginProfile(name, sourceId, profile, showErr) {
 
 // Connect: save the form, then poll validateConfig until it settles. Polling
 // is what lets an interactive sign-in (a browser the connector launched, which
-// outlives the 30s op budget) finish without the user clicking again — the
+// outlives the op time limit) finish without the user clicking again — the
 // connector answers { pending: true } for as long as it is still waiting.
 const CONNECT_POLL_MS = 5000;
 const CONNECT_MAX_MS = 5 * 60 * 1000;
@@ -20627,6 +20714,7 @@ function catalogueData() {
     models: list(d.models), plugin: list(d.plugin), policy: list(d.policy),
     predefined: list(d.predefined), codex: list(d.codex), copilot: list(d.copilot),
     uses: obj(d.uses), hiddenBuiltins: obj(d.hiddenBuiltins),
+    agyVariants: list(mvState.agyVariants),
     providers: mvState.providers ?? null,
     legacy: pp ? list(state.config?.customModels) : [],
     projectName: pp ? pp.split('/').pop() : '',
@@ -21336,8 +21424,8 @@ async function readModelsView(seq) {
   try {
     // A selected project's team policy decides what its pickers hide (hiddenBuiltins): the catalogue asks for it.
     const pp = selectedProjectPath();
-    const [res, pres] = await Promise.all([fetch(pp ? `/api/models?projectDir=${encodeURIComponent(pp)}` : '/api/models'), fetch('/api/providers'), loadCredentials()]);
-    const [data, pdata] = await Promise.all([safeJson(res), safeJson(pres)]);
+    const [res, pres, , ares] = await Promise.all([fetch(pp ? `/api/models?projectDir=${encodeURIComponent(pp)}` : '/api/models'), fetch('/api/providers'), loadCredentials(), fetch('/api/models/agy-variants').catch(() => null)]);
+    const [data, pdata, adata] = await Promise.all([safeJson(res), safeJson(pres), ares && ares.ok ? safeJson(ares) : null]);
     if (seq !== modelsLoadSeq) return modelsLoadNewest.then(() => false);
     // The Providers tab's payload first, so a failed catalogue read still lets that tab draw. A failed read
     // says so on the tab's own line and leaves the payload null (the tab then draws no card).
@@ -21346,6 +21434,7 @@ async function readModelsView(seq) {
     else setProvidersMsg('');
     if (!res.ok) { setModelsMsg(data.error || `HTTP ${res.status}`, 'err-inline'); return true; }
     mvState.data = data;
+    mvState.agyVariants = adata && Array.isArray(adata.groups) ? adata.groups : [];
     renderModelsViewBody();
     // The Jobs tab's pickers list /api/config and its Test buttons read the catalogue's testable ids: it re-reads (a
     // window focus re-reads the catalogue there), with no readiness preflight.
@@ -22647,6 +22736,10 @@ function redrawCatalogue(find) {
  *  its harness, its More opens the group menu, a sub-group's fix goes where the fix is, a row opens its side panel (the
  *  same row again closes it). */
 function onModelsToolbarClick(t) {
+  if (t.classList.contains('mdl-agy-merge-go') && t.dataset.base) {
+    void mergeAgyVariantsFlow(t.dataset);
+    return true;
+  }
   if (t.classList.contains('filter-chip') && t.closest('.mv-filters')) {
     const key = t.dataset.filter || 'all';
     mvState.cat.filter = key;
@@ -22758,6 +22851,34 @@ function onModelPanelClick(ev) {
     } else if (act === 'duplicate') void duplicateModelFlow(id);
     else if (act === 'copy') void editPluginCopyFlow(panel.plugin, id);
     else if (act === 'promote') void promoteModelFlow(id);
+  }
+}
+
+/** "1 job that uses it keeps its effort." / "2 jobs that use them keep their effort." */
+const jobsKeep = (n, obj) => (n === 1 ? `1 job that uses ${obj} keeps its effort.` : `${n} jobs that use ${obj} keep their effort.`);
+
+/** Merge an Antigravity model's effort-variant entries into one (POST /api/models/agy-merge) after a confirmation. */
+async function mergeAgyVariantsFlow({ base, name, count, variants, baseExists, uses, efforts, loses }) {
+  const n = Number(uses) || 0;
+  const k = Number(variants) || Number(count) || 0;
+  // With a base entry the variants merge into it ("Merge 1 effort variant of …"); without one the entries become one model.
+  const what = baseExists
+    ? `Merge ${k === 1 ? '1 effort variant' : `${k} effort variants`} of ${name} into the model "${base}", which then has efforts ${efforts}?`
+    : `Merge ${count} ${name} entries into one model "${base}" with efforts ${efforts}?`;
+  const ok = await confirmModal({
+    title: 'Merge Antigravity entries',
+    message: `${what}${n ? ` ${jobsKeep(n, k === 1 && baseExists ? 'it' : 'them')}` : ''}${loses ? ` ${loses}` : ''}`,
+    confirmLabel: 'Merge',
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch('/api/models/agy-merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base }) });
+    const body = await safeJson(res);
+    if (!res.ok) { setModelsMsg(body.error || `HTTP ${res.status}`, 'err-inline'); return; }
+    await loadModelsView();   // the reload clears the message line, so the result is set after it
+    setModelsMsg(`Merged into ${body.base}: ${body.removed.length} entries removed, ${body.rewrittenPicks} job${body.rewrittenPicks === 1 ? '' : 's'} moved.`, '');
+  } catch (e) {
+    setModelsMsg(e.message, 'err-inline');
   }
 }
 
@@ -27773,11 +27894,17 @@ function focusGroupHead() {
 const shipMemberOf = (mb) => { const pr = mb.model && mb.model.pr;
   return { position: mb.position, stacks: mb.stacks, pr: pr && pr.url ? { url: pr.url, state: pr.id === 'closed' ? 'CLOSED' : 'OPEN' } : null }; };
 async function openChainShip(row, { opener = null } = {}) {
-  const last = row.members[row.members.length - 1];
+  // A run sequence ships only the runs that kept a branch; its base is the sequence's source branch (what One ships into).
+  const shipped = row.groupKind === 'sequence' ? row.members.filter((mb) => mb.canPr) : row.members;
+  if (!shipped.length) throw new Error('No run kept a branch to ship.');
+  const last = shipped[shipped.length - 1];
   const projectKey = last.projectKey || row.members[0].projectKey || '';
-  const base = await groupShipBase(last.pipelineId, projectKey);
+  const base = (row.groupKind === 'sequence' && row.source) || await groupShipBase(last.pipelineId, projectKey);
+  // A run sequence opens on its own mode (the server group's pr.mode); a Run-after chain keeps stacked.
+  const seqMode = row.groupKind === 'sequence' ? ((state.runGroups || []).find((g) => g && g.id === row.groupId) || {}).pr?.mode : null;
   openShipItGroupModal({ kind: 'chain', id: row.groupId, title: row.title, projectKey, base,
-    members: row.members.map(shipMemberOf) },
+    ...(seqMode === 'one' || seqMode === 'stacked' ? { suggested: seqMode } : {}),
+    members: shipped.map(shipMemberOf) },
     { opener, refocus: focusGroupHead });
 }
 /** Slice 3: a user group's dialog: N separate by default. One waits on GET /api/run-groups/:id/combine, which also names
@@ -33612,6 +33739,8 @@ function rdStateCopy(r, stepName) {
     // #1450: a premium model nobody chose — never resumed by itself; the person continues on it or switches.
     const id = r.modelConfirm?.model || '';
     const label = id ? (modelById(id)?.label || id) : 'a premium model';
+    // An [init] pause may be a mismatch with a model the person chose: only the recorded reason says which.
+    if (r.modelConfirm?.at === 'init' && r.pauseDetail) return `Paused: ${r.pauseDetail} Continue on ${label}, or switch model.`;
     return `Paused before ${step}: it would run on ${label}, a premium model nobody chose. Continue on it, or switch model.`;
   }
   if (r.pauseReason === 'drain') return 'Paused while worca was stopping. Resume continues from here. The worktree and progress are kept.';
@@ -33649,6 +33778,7 @@ function rdStateCopy(r, stepName) {
     const at = r.finishedAtMs
       ? ` Finished at ${startedLabel(new Date(r.finishedAtMs).toISOString())}.`
       : '';
+    if (r.status === 'stopped' && r.reviewStop && r.reviewStop.reason) return `${reviewerStopSentence(String(r.reviewStop.reason))}${at}`;
     const by = r.status === 'stopped' && r.lastAction && r.lastAction.kind === 'stop' ? personLabel(r.lastAction.by) : '';
     return `${runStatusMeta(r).word}${by ? ` by ${by}` : ''}.${at}`;
   }
@@ -34864,7 +34994,7 @@ const chatRunControls = {
     const r = chatLiveRun(ref);
     if (!r || !r.pendingQuestion) return Promise.resolve(false);
     if (questionId && r.pendingQuestion.id && r.pendingQuestion.id !== questionId) return Promise.resolve(false);
-    return postAnswer(r, payload);
+    return stepPost(r, payload);
   },
   paintQuestion: chatPaintQuestion,
   releaseQuestion: chatReleaseQuestion,
@@ -36776,7 +36906,7 @@ function groupProjectAnchor({ members = [] } = {}) {
 }
 /** A group (a Run-after chain from schedulesView, or a user group / run sequence from /api/run-groups) as the list's group
  *  item: members carry their raw run from this tab's live map, else memberRun, else their ticket. */
-function runsGroupItem({ id, groupKind, title, members, cost = null, stop = null, grow = null, source = null }) {
+function runsGroupItem({ id, groupKind, title, members, cost = null, stop = null, grow = null, source = null, opens = null }) {
   // /api/run-groups members carry no projectKey / historyKey (src/core/run-groups.mjs member()), so a finished member's
   // href would fall back to the group page itself: the History row knows the project.
   const histPk = (pid) => (pid ? (((state.historyAll || []).find((p) => p && p.id === pid)) || {}).projectKey || '' : '');
@@ -36801,6 +36931,8 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, stop = null
       : groupKind === 'sequence' ? `#group/${encodeURIComponent(id)}` : m.ticketId ? scheduleHref({ ticketId: m.ticketId }) : '#runs';
     return { position: m.position || i + 1, title: m.title, adhoc: !!m.adhoc, href, pipelineId: m.pipelineId || (r && r.pipelineId) || null,
       ...(m.plans ? { plans: true } : {}),       // chat flow C15: a growing sequence's planning run, counted by no reader
+      ...(m.skipped ? { skipped: true } : {}),   // a skipped run of a sequence is settled (groupModel)
+      ...(m.canPr != null ? { canPr: m.canPr } : {}),   // a sequence's run that kept a branch the PR can come from
       projectKey: m.projectKey || pk || null,   // one ship flow: the chain dialog's GET /api/pr/remotes
       stacks: m.stacks,                         // one ship flow: a chain run started from the previous run's branch
       ticketId: m.ticketId || null, runId: r ? r.runId : '', kind: r ? 'live' : m.pipelineId ? 'hist' : 'sched', run,
@@ -36828,12 +36960,15 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, stop = null
     ...(grow ? { grow } : {}),     // chat flow C15: a growing run sequence's growth (its stop's sentence, its count)
     // A stack's start branch (a run sequence's sourceBranch, an unforked chain's `source`): the last run's PR merged
     // into it means every run is merged (run-model.mjs groupModel `landed`).
-    ...(source ? { source } : {}) };
+    ...(source ? { source } : {}),
+    // A run sequence's own pull request ({ mode, opensItself }): groupModel reads it as Opening, not Ready to ship.
+    ...(opens ? { opens } : {}) };
 }
 function runsGroupItems() {
   const owned = new Set((state.runGroups || []).flatMap((g) => g.members.flatMap((m) => [m.pipelineId && `p:${m.pipelineId}`, m.ticketId && `t:${m.ticketId}`])).filter(Boolean));
   const own = (state.runGroups || []).map((g) => runsGroupItem({ id: g.id, groupKind: g.kind, title: g.title, members: g.members, cost: g.cost || null,
-    stop: g.stop || null, grow: g.grow || null, source: g.kind === 'sequence' ? g.sourceBranch || null : null }));
+    stop: g.stop || null, grow: g.grow || null, source: g.kind === 'sequence' ? g.sourceBranch || null : null,
+    opens: g.kind === 'sequence' && g.pr ? { mode: g.pr.mode, opensItself: g.pr.opensItself === true } : null }));
   // A run group stands for any chain that shares a member with it (a feature's Run-after chain).
   const chains = schedulesView.chains()
     .filter((c) => !c.members.some((m) => owned.has(`p:${m.pipelineId}`) || owned.has(`t:${m.ticketId}`)))
@@ -37033,8 +37168,9 @@ function groupAction(row, id, btn) {
   switch (id) {
     case 'stop': case 'archive': return runBulkAction(id, [rowTarget(row)]);
     case 'ship': {
-      // Plan 04 C11: a run sequence opens its own PR; its row offers no Create PR, and a stray press opens nothing.
-      if (row.groupKind === 'sequence') return undefined;
+      // A stray press opens nothing: the model alone says whether the group offers Create PR (a sequence that will
+      // still open its own pull request does not).
+      if (!row.model.actions.includes('ship')) return undefined;
       // One ship flow: a chain and a user group ship through the group Create PR dialog. The slot's own Create PR
       // passes no button; a head button (a partly shipped group) passes itself.
       const slot = document.querySelector('#group-detail .gpage-card .rd-pr-slot');
@@ -37089,6 +37225,7 @@ const mergeBackFactsOf = (h) => (h && h.sameAsSource === true && h.mergeBack
 const histRun = (p, st = null) => ({ status: String((p && p.status) || (st && st.status) || '').toLowerCase(),
   pauseReason: (p && p.pauseReason) || '', pr: runPrFor(p, storedPrOf(p && p.id)), ...(p && p.inBase ? { inBase: p.inBase } : {}),
   ...(p && p.prUnknown ? { prUnknown: true } : {}),
+  ...(p && p.reviewStop && typeof p.reviewStop.reason === 'string' ? { reviewStop: { reason: p.reviewStop.reason } } : {}),
   ...(memberPrsOf(p).length ? { memberPrs: memberPrsOf(p) } : {}), ...mergeBackFactsOf(p),
   // D24: passed through for the model; the saved state's branch carries a round marker on a frozen row.
   // A round's History row carries its marker as `roundOf` (run-model roundOf reads `.round`).
@@ -37150,7 +37287,7 @@ const roundsSig = (r) => (r.rounds && r.rounds.length ? [r.roundsLine || '', r.r
 // A group row paints its words: a new word rebuilds the row. Every row's signature also holds its ring's form and the
 // real step its line names; the ring's fill is not in it (paintRings moves it in place).
 const groupLineSig = (r) => listLine(r, { time: Number.isFinite(r.activityMs) ? rowTime(r.activityMs, Date.now()) : '' });
-const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
+const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, r.reviewStop || '', roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
   r.model.pr ? [r.model.pr.id, r.model.pr.word, r.model.pr.title, r.model.pr.icon, r.model.pr.pending ? 1 : 0] : 0, r.ring ? r.ring.form : '', r.stepAt ? [r.stepAt.label, r.stepAt.detail] : 0,
   r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0,
   r.kind === 'chain' ? [r.open ? 1 : 0, r.members.map((m) => [m.key, m.model.state, m.model.line, m.title, m.href, m.cost ?? null, m.model.symbol || '', roundsSig(m), m.ring ? m.ring.form : '',
@@ -39765,7 +39902,7 @@ function stepperNodeLabel(stepper, id) {
 const needStopBy = (a) => (a && a.kind === 'stop' ? personLabel(a.by) : '');
 /** C3 `end`: the failed step (its stepper label), who stopped the run, and when it finished as 24-hour HH:MM: the
  *  finish this tab saw, else the latest ledger row's end. */
-function needEnd(run, { by = '', finishedAtMs = null } = {}) {
+function needEnd(run, { by = '', finishedAtMs = null, reviewStop = '' } = {}) {
   const rows = Array.isArray(run && run.steps) ? run.steps : [];
   const failed = ledgerRows(run || {}).filter((x) => x && x.status === 'error').pop();
   const step = failed && failed.nodeId ? stepperNodeLabel(run.stepper, failed.nodeId) : '';
@@ -39776,7 +39913,7 @@ function needEnd(run, { by = '', finishedAtMs = null } = {}) {
       if (Number.isFinite(t) && t > ms) ms = t;
     }
   }
-  return { step, by, at: ms ? startedLabel(new Date(ms).toISOString()).slice(0, 5) : '' };
+  return { step, by, reviewStop, at: ms ? startedLabel(new Date(ms).toISOString()).slice(0, 5) : '' };
 }
 /** C3 `pause` of a parked run: its reason, the parked line (never the question's "until the questions above are
  *  answered") and, on a cost pause, the cost words (no clock in them, so the need stays the same between frames, I2).
@@ -39845,7 +39982,7 @@ function rovNeedFacts(screen, f, extra = {}) {
     return { ...common, status,
       ask: r.pendingQuestion ? needAsk(r, r.pendingQuestion) : null,
       pause: NEED_PARKED.has(status) ? needPause(r, status, r.stepper) : null,
-      end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs }) : null,
+      end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs, reviewStop: (r.reviewStop || g.reviewStop || {}).reason || '' }) : null,
       base: null,
       review: files.length ? { sandbox: execEnvTitle(r.execEnv), files } : null,
       // As the old banner: the retry's end as local HH:MM (runNeeds prints it as given).
@@ -39871,7 +40008,7 @@ function rovNeedFacts(screen, f, extra = {}) {
   return { ...common, status,
     ask: t && t.pendingQuestion ? needAsk(t, t.pendingQuestion) : null,
     pause,
-    end: RD_TERMINAL.includes(status) ? needEnd(st, { by: needStopBy(seen && seen.lastAction), finishedAtMs: seen && seen.finishedAtMs }) : null,
+    end: RD_TERMINAL.includes(status) ? needEnd(st, { by: needStopBy(seen && seen.lastAction), finishedAtMs: seen && seen.finishedAtMs, reviewStop: (st.reviewStop || {}).reason || '' }) : null,
     base: f.baseLine ? { canResolve: !!f.baseLine.canResolve, prOpen: !!f.baseLine.prOpen, fixing: !!f.baseLine.fixing, name: f.base || '' } : null,
     review: files.length ? { sandbox: execEnvTitle(st.execEnv), files } : null,
     network: null,
@@ -43546,7 +43683,12 @@ async function applyAskPrefill() {
   renderExtrasPills();
   if (Array.isArray(p.extras) && p.extras.length) {
     const toBytes = (b64) => Uint8Array.from(window.atob(String(b64 || '')), (c) => c.charCodeAt(0));
-    extrasFiles = p.extras.filter((e) => e && e.name).map((e) => new window.File([toBytes(e.dataBase64)], String(e.name)));
+    const held = [];
+    for (const e of p.extras.filter((x) => x && x.name)) {
+      const file = new window.File([toBytes(e.dataBase64)], String(e.name));
+      held.push({ file, name: addedExtrasName(held.map((h) => h.name), extrasUploadName(file.name, held.length)) });
+    }
+    extrasFiles = held;
     renderExtrasPills();
   }
   // BEFORE loadWorkflowsInto: that call renders the workflow config, which reveals the Memory

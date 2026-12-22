@@ -3,6 +3,20 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
+## Thinking rows show their formatting
+
+**An opened Thinking row in Logs now shows the model's formatting: bold titles, code and lists.**
+
+Gemini (Antigravity) and other models write their thinking in markdown. The row used to show the raw `**` and
+backticks. The collapsed row's one-line preview, and the CLI's `Thinking:` line, show the text without the markers.
+Search and copy still use the original text.
+
+Chips: Logs
+
+Pull requests (add each number when it opens):
+
+- Thinking rows show their formatting
+
 ## A new setup guide
 
 **The setup guide is new. Each step asks one thing, and Finish takes you to Chat.**
@@ -46,6 +60,20 @@ Read it: [Git event automations](../git-automations.md)
 Pull requests (add each number when it opens):
 
 - Git event automations are out of Labs
+
+## Tool tabs in workspace chats
+
+**The assistant can now open Files, Browser and Terminal tabs in a chat pinned to a workspace.**
+
+`open_tab` takes a `projectKey`, a member project of the workspace. A Files or Terminal tab then opens in that member's
+folder, and `screenshot_tab` and `read_tab` work on its Browser tabs. A call with no member is refused with the list of
+members, and so is a project outside the workspace. The panel's own icons in a workspace chat stay as they were.
+
+Chips: Chat · Tools
+
+Pull requests (add each number when it opens):
+
+- Tool tabs in workspace chats
 
 ## Schedule a memory defragment
 
@@ -248,6 +276,36 @@ Pull requests (add each number when it opens):
 **A Workspace scan can carry an engine, and its models are checked against that engine.**
 
 The engine is stored in the scan pick, so automatic re-scans reuse it. A non-Claude engine falls back to its own Workspace scan setting, then the Everyday tasks role, then Worca's default, and asks when none exists.
+
+## Ticket attachments reach the run
+
+**A run started from an issue now has the issue's files.**
+
+A run started from a Jira issue gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task.
+
+For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`; there is no plugin API bump, and jira-source 0.3.0 does both.
+
+Chips: Jira attachments · every type · 20 files · 25 MB each · 100 MB in all · skipped files named
+
+Read it: [Plugins](../plugins.md)
+
+Pull requests (add each number when it opens):
+
+- A task source's attachments reach the run
+
+## A longer time limit for a slow task source
+
+**A task source can ask for up to 2 minutes per operation.**
+
+A source whose sign-in renewal takes longer than 30 s, such as a headless SSO browser run, can set `timeoutMs` in its `worca-cc-plugin.json`. The New run source panel waits that long, and Requirements import and export and the Ticket updates project list use it when it is longer than their 60 s. Chat's task lookups keep 20 s, and a hosted Worca behind Cloudflare still ends a request at 100 s.
+
+Chips: timeoutMs · 5 to 120 s · no plugin API change
+
+Read it: [Plugins](../plugins.md#tasks-from-your-tracker)
+
+Pull requests (add each number when it opens):
+
+- Plugins: a task source can ask for a longer op time limit
 
 ## Sign in saves your GHE.com host first
 
@@ -1238,3 +1296,19 @@ A card sets up the composer and nothing more: New run, Build workflow and Schedu
 ## One list of a run's files
 
 The run page's Agents tab no longer has an **Artifacts (N)** button under each agent card. The Artifacts tab lists the run's files.
+
+## Watch PR merges the base from the pull request's repository
+
+**Watch PR now takes the base it merges from the remote of the pull request's own repository, not from your Sync remote.**
+
+In a fork, where Sync remote is `origin` and the pull request is on `upstream`, a conflict or behind fix run used to merge
+your fork's old copy of the base. It now fetches and merges `upstream`'s. With no remote for the pull request's
+repository, the Sync remote is used as before. If the fetched base lacks the commit the pull request reports, no fix run
+starts: the watch stops and names the missing ref. Once you have fetched it, use **Resolve** for a merge conflict, or
+turn **Watch PR** off and on for a PR that is only behind. Pushing is unchanged.
+
+Chips: Watch PR · Git
+
+Pull requests (add each number when it opens):
+
+- Watch PR merges the base from the pull request's repository

@@ -143,7 +143,7 @@ test('/api/resume still answers { ok, runId, pipelineId }', async () => {
 // ever and the thread never heard the outcome. The link must follow the resumed
 // runId and reach a terminal status through a fresh follower.
 test('resumeRun re-attaches the Ask follower of a linked paused run: link moves to the new runId and reaches a terminal status', async () => {
-  const { createThread, linkRun, listRunLinks, listMessages } = await import('../src/core/ask/store.mjs');
+  const { createThread, linkRun, listRunLinks, listMessages, appendMessage, findCard } = await import('../src/core/ask/store.mjs');
   const projD = tmpDir('worca-cc-pauseapi-projD-');
   const wtD = tmpDir('worca-cc-pauseapi-livewtD-');
   await addProject({ name: 'pauseapi-projD', path: projD });
@@ -153,13 +153,19 @@ test('resumeRun re-attaches the Ask follower of a linked paused run: link moves 
     resumePoint: graphResumePoint({ pipelineDir: projD }),
   });
   const t = createThread();
-  linkRun(t.id, { runId: 'dead-lineage-uuid', cardId: null, pipelineId: id, status: 'paused' });
+  // The run card the paused run started: it moves to the resumed run with its link (review of PR #1575), so a failure
+  // of the resumed run still fails it — the follower fails only a card that is still its own run's.
+  appendMessage(t.id, { role: 'assistant', blocks: [{ kind: 'card', id: 'card_resumed', state: 'started', runId: 'dead-lineage-uuid', card: { title: 'linked paused run' } }] });
+  linkRun(t.id, { runId: 'dead-lineage-uuid', cardId: 'card_resumed', pipelineId: id, status: 'paused' });
 
   const out = await _testing.resumeRun(id, { mock: true });
   assert.equal(out.ok, true);
   const links = listRunLinks(t.id);
   assert.equal(links.length, 1, 'one link row, taken over — not duplicated');
   assert.equal(links[0].runId, out.runId, 'the link follows the resumed run');
+  const card = findCard(t.id, 'card_resumed').block;
+  assert.equal(card.state, 'started');
+  assert.equal(card.runId, out.runId, 'the card follows the resumed run too');
   assert.ok(listMessages(t.id).some((m) => /Run resumed/.test(m.text)), 'the thread hears about the resume');
 
   // /api/resume never forwards `auto`, so the mock run parks at HITL gates — answer
@@ -295,4 +301,86 @@ test('POST /api/resume confirmModel: 409 when nothing waits, 400 on a mismatch o
     .map((r) => r.text).find((t) => t.startsWith('Pipeline **resumed**: continued on Fable 5.2 (premium)')));
   assert.ok(line, 'the confirmation is audited: ' + JSON.stringify(getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(id)));
   await rm(wt, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+});
+
+// ── a resume that loses the claim never shows as a failed run ───────────────
+async function freshResumable(tag) {
+  const proj = tmpDir(`worca-cc-pauseapi-${tag}-`);
+  const wt = tmpDir(`worca-cc-pauseapi-${tag}wt-`);
+  await addProject({ name: `pauseapi-${tag}`, path: proj });
+  const { id } = await seedPipeline(proj, {
+    title: `${tag} run`, status: 'paused',
+    branch: { source: 'main', feature: 'f', worktreeDir: wt, reusedExisting: false },
+    resumePoint: graphResumePoint({ pipelineDir: proj }),
+  });
+  return { id, wt };
+}
+function fakeSocket() {
+  const got = [];
+  const ws = { OPEN: 1, readyState: 1, send: (t) => got.push(JSON.parse(t)) };
+  _testing.sockets.add(ws);
+  return { got, close: () => _testing.sockets.delete(ws) };
+}
+const entriesOf = (id) => [...runs.values()].filter((e) => e.pipelineId === id);
+
+test('two concurrent resumes of one paused run: one registers, the other is refused as already live and leaves no entry', async () => {
+  const { id, wt } = await freshResumable('dbl');
+  const sock = fakeSocket();
+  try {
+    const res = await Promise.allSettled([_testing.resumeRun(id, { mock: true }), _testing.resumeRun(id, { mock: true })]);
+    assert.equal(res.filter((r) => r.status === 'fulfilled').length, 1);
+    const lost = res.find((r) => r.status === 'rejected').reason;
+    assert.equal(lost.status, 400);
+    assert.equal(lost.body.error, 'pipeline is already live');
+    assert.equal(entriesOf(id).length, 1);
+    const winner = res.find((r) => r.status === 'fulfilled').value;
+    assert.equal(sock.got.filter((f) => f.type === 'run-created' && f.runId === winner.runId).length, 1);
+    assert.ok(!sock.got.some((f) => f.type === 'error' && f.runId === winner.runId));
+  } finally {
+    sock.close();
+    await rm(wt, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test('a resume that loses the claim to another resumer is dropped quietly: no entry, no error frame, the winner\'s entry unchanged', async () => {
+  const { claimForResume } = await import('../src/core/artifacts.mjs');
+  const { id, wt } = await freshResumable('lost');
+  const sock = fakeSocket();
+  const origSet = runs.set.bind(runs);
+  let loser = null;
+  runs.set = (k, v) => {
+    if (v && v.pipelineId === id && !loser && k !== 'winner-run') {
+      loser = v;
+      const hook = v.orch._engineRehydrate.bind(v.orch);
+      let first = true;
+      v.orch._engineRehydrate = (...a) => {
+        if (first) {
+          first = false;
+          origSet('winner-run', { id: 'winner-run', pipelineId: id, status: 'running', kind: 'run', events: [] });
+          claimForResume(id, { pid: 4242, host: 'winner-host' });
+        }
+        return hook(...a);
+      };
+    }
+    return origSet(k, v);
+  };
+  try {
+    await _testing.resumeRun(id, { mock: true });
+    assert.ok(loser, 'the loser registered');
+    await loser.launch;
+    assert.equal(runs.has(loser.id), false);
+    assert.ok(!sock.got.some((f) => f.type === 'error' && f.runId === loser.id), 'no error frame');
+    assert.ok(sock.got.some((f) => f.type === 'pipelines-changed' && JSON.stringify(f.withdrawnRunIds) === JSON.stringify([loser.id])));
+    const w = runs.get('winner-run');
+    assert.equal(w.status, 'running');
+    assert.deepEqual(w.events, []);
+    const row = getDb().prepare('SELECT status, owner_pid FROM pipelines WHERE id = ?').get(id);
+    assert.equal(row.status, 'running');
+    assert.equal(row.owner_pid, 4242);
+  } finally {
+    runs.set = origSet;
+    runs.delete('winner-run');
+    sock.close();
+    await rm(wt, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
 });
