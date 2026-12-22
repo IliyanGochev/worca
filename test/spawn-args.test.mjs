@@ -1160,8 +1160,8 @@ test('runClaude forwards subagentPromptFile to the engine: a 40 KB block is file
 // offending flag and its size, never an opaque `spawn ENAMETOOLONG`.
 
 test('the final-argv guard refuses an oversized command line with a message naming the flag and its size', () => {
-  assert.equal(ARGV_FINAL_LIMIT, process.platform === 'win32' ? 30_000 : 100_000,
-    'the cap leaves headroom under the Windows 32,767-char CreateProcess limit; 100,000 elsewhere');
+  assert.equal(ARGV_FINAL_LIMIT, process.platform === 'win32' ? 30_000 : null,
+    'the cap leaves headroom under the Windows 32,767-char CreateProcess limit; no default final-argv cap elsewhere');
   const big = ['-p', 'p', '--append-subagent-system-prompt', 'x'.repeat(40_000)];
   assert.throws(() => assertArgvWithinLimit('claude', big, { limit: 1_000 }), (err) => {
     const m = err.message;
@@ -1175,6 +1175,21 @@ test('the final-argv guard refuses an oversized command line with a message nami
   // The largest token may itself be a flag: it names ITSELF, never the unrelated flag before it.
   assert.deepEqual(largestArgvToken(['--output-format', 'stream-json', '--permission-mode', 'dontAsk']),
     { flag: '--permission-mode', index: 2, length: '--permission-mode'.length });
+});
+
+test('the final-argv guard\'s default follows the platform: Windows caps the line, elsewhere no default cap', () => {
+  const huge = ['-p', 'p', '--append-subagent-system-prompt', 'x'.repeat(150_000)];
+  if (typeof ARGV_FINAL_LIMIT === 'number') {
+    assert.throws(() => assertArgvWithinLimit('claude', huge), (err) => /command line too long/.test(err.message),
+      'on Windows the default limit refuses an oversized line');
+  } else {
+    assert.equal(ARGV_FINAL_LIMIT, null, 'off Windows there is no default final-argv cap');
+    assertArgvWithinLimit('claude', huge);   // never throws with the platform default
+  }
+  assert.throws(() => assertArgvWithinLimit('claude', huge, { limit: 30_000 }), /command line too long/,
+    'an explicit numeric limit still throws on every platform');
+  assertArgvWithinLimit('claude', huge, { limit: null });
+  assertArgvWithinLimit('claude', huge, { limit: Infinity });
 });
 
 test('the refusal names the flag that OWNS the largest token, and never interpolates a value that looks like a flag', () => {
@@ -1275,7 +1290,8 @@ test('the guard never names the offending value itself, caps what it interpolate
   assert.equal(classifyError(sizeReadsAsAuth), null, 'a permanent refusal is never classified auth/rate_limit/network');
 });
 
-test('an over-cap spawn is refused before the child starts, and leaves nothing behind', async () => {
+test('an over-cap spawn is refused before the child starts, and leaves nothing behind',
+  { skip: process.platform !== 'win32' ? 'the Windows CreateProcess command-line cap is the only default final-argv cap' : false }, async () => {
   const tmproot = await tmp();
   const before = readdirSync(tmpdir()).filter((n) => n.startsWith('worca-claude-'));
   const prevMock = process.env.WORCA_MOCK;
@@ -1306,3 +1322,23 @@ test('an over-cap spawn is refused before the child starts, and leaves nothing b
   const after = readdirSync(tmpdir()).filter((n) => n.startsWith('worca-claude-'));
   assert.deepEqual(after.filter((n) => !before.includes(n)), [], 'no staging dir survives a refusal');
 });
+
+test('an over-cap argv is not refused on macOS/Linux: the spawn is attempted',
+  { skip: process.platform === 'win32' ? 'Windows enforces the CreateProcess command-line cap by default' : false }, async () => {
+    const tmproot = await tmp();
+    const before = readdirSync(tmpdir()).filter((n) => n.startsWith('worca-claude-'));
+    const prevMock = process.env.WORCA_MOCK;
+    delete process.env.WORCA_MOCK;                       // must reach the real engine, not runMock
+    try {
+      await assert.rejects(
+        runClaude({ cwd: tmproot, bin: join(tmproot, 'no-such-claude'), prompt: 'p',
+          appendSubagentSystemPrompt: 'x'.repeat(120_000), argvInlineLimit: 500_000 }),
+        (err) => /ENOENT/.test(err.message) && !/command line too long/.test(err.message),
+      );
+    } finally {
+      if (prevMock === undefined) delete process.env.WORCA_MOCK;
+      else process.env.WORCA_MOCK = prevMock;
+    }
+    const after = readdirSync(tmpdir()).filter((n) => n.startsWith('worca-claude-'));
+    assert.deepEqual(after.filter((n) => !before.includes(n)), [], 'no staging dir survives the spawn failure');
+  });

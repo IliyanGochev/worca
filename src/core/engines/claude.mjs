@@ -166,10 +166,10 @@ export const ARGV_INLINE_LIMIT = 20000;
 /** Largest command line we hand to spawn() at all. Windows caps the whole
  *  CreateProcess command line at 32,767 chars; 30,000 leaves ~2,700 chars of
  *  headroom under it for the exe path and whatever argvLength cannot see. The
- *  escaping of embedded quotes is now counted by argvLength, so this margin is a
- *  real margin rather than a hidden quote budget. Elsewhere the per-argument
- *  limit is 128 KiB, so 100,000 (the repo's other engines' figure). */
-export const ARGV_FINAL_LIMIT = process.platform === 'win32' ? 30_000 : 100_000;
+ *  escaping of embedded quotes is counted by argvLength, so this margin is a
+ *  real margin rather than a hidden quote budget. Other platforms have no
+ *  default final-argv cap: the child is started as before the PR. */
+export const ARGV_FINAL_LIMIT = process.platform === 'win32' ? 30_000 : null;
 
 /** Largest sub-agent system prompt (the memory block) that may ride the command
  *  line inline. Above it the block is staged to a file and delivered with
@@ -272,6 +272,7 @@ export function largestArgvToken(args) {
  *  value). The message's version figure is a literal: the engine must not
  *  depend on the probe module (preflight.mjs). */
 export function assertArgvWithinLimit(bin, args, { limit = ARGV_FINAL_LIMIT } = {}) {
+  if (limit === null || limit === Infinity) return;   // no cap (the non-Windows default, or an explicit opt-out)
   const total = argvLength(bin, args);
   if (total <= limit) return;
   const { flag, length, index } = largestArgvToken(args);

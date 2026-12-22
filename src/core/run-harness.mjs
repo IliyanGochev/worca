@@ -6147,7 +6147,8 @@ export class RunHarness extends EventEmitter {
     const injected = key ? this._injectedFor(key, info.worktreeDir) : [];
     const ec = await this._engineConfigState(info.worktreeDir, { ignoreAbort: true });
     const commit = await this._commitWork(info, this.state.branch,
-      { excludePathspecs: this._excludePathspecs(key), forcePaths: ec.forced, unstagePaths: ec.owned });
+      { excludePathspecs: this._excludePathspecs(key), forcePaths: ec.forced, unstagePaths: ec.owned,
+        startRef: this.checkpointRefs?.[key] ?? null });
     if (key) await this._dropMergeBaseRef(key);
     // The memory mount (the one legacy injected path) was synced at _buildResults; remove it now
     // so it rides neither the retained-work snapshot nor an outlived checkout.
@@ -6209,7 +6210,8 @@ export class RunHarness extends EventEmitter {
       const branchRecord = (this.state.branches && this.state.branches[projectKey_]) || null;
       const ec = await this._engineConfigState(info.worktreeDir, { ignoreAbort: true });
       const commit = await this._commitWork(info, branchRecord,
-        { excludePathspecs: this._excludePathspecs(projectKey_), forcePaths: ec.forced, unstagePaths: ec.owned });
+        { excludePathspecs: this._excludePathspecs(projectKey_), forcePaths: ec.forced, unstagePaths: ec.owned,
+          startRef: this.checkpointRefs?.[projectKey_] ?? null });
       await this._dropMergeBaseRef(projectKey_);
       await removeInjectedPaths(info.worktreeDir, this._injectedFor(projectKey_, info.worktreeDir));
       const retained = await this._recordCommitFailure(commit, { key: projectKey_, info, branchRecord });
@@ -6388,7 +6390,8 @@ export class RunHarness extends EventEmitter {
         : this.state.branch;
       const ec = await this._engineConfigState(wt, { ignoreAbort: true });
       const commit = await this._commitWork(
-        info, branchRecord, { excludePathspecs: this._excludePathspecs(key), forcePaths: ec.forced, unstagePaths: ec.owned },
+        info, branchRecord, { excludePathspecs: this._excludePathspecs(key), forcePaths: ec.forced, unstagePaths: ec.owned,
+          startRef: this.checkpointRefs?.[key] ?? null },
       );
       await this._dropMergeBaseRef(key);
       const retained = await this._recordCommitFailure(commit, { key, info, branchRecord });
@@ -6785,12 +6788,14 @@ export class RunHarness extends EventEmitter {
    * @param {object} [branchRecord] the state branch object to stamp .commit onto
    *   (defaults to the scalar this.state.branch; a workspace member passes its own
    *   state.branches[projectKey] so per-member SHAs are recorded distinctly).
-   * @param {{excludePathspecs?:string[]}} [opts] §8.8 exclusion set for this
+   * @param {{excludePathspecs?:string[], startRef?:string|null}} [opts] §8.8 exclusion set for this
    *   worktree. Since the native-rules revision every run passes one (the memory mount),
    *   so the argv is `git add -A -- . :(exclude).claude/rules/worca`, preceded by a
-   *   `git reset -q HEAD -- ':(literal).claude/rules/worca'` that drops anything an agent
-   *   force-staged there and restores HEAD's version of a tracked path (`git add -A` with an
-   *   exclude never unstages); the DEFAULT empty
+   *   `git reset -q <startRef|HEAD> -- ':(literal).claude/rules/worca'` that returns each excluded
+   *   path to its run-start state: a path untracked at start is dropped from the index even when the
+   *   agent committed it (`git add -A` + commit), and a path tracked at start is set to its start
+   *   blob (`git add -A` with an exclude never unstages). `startRef` is the member's run-start
+   *   commit (`checkpointRefs[key]`); `null`/absent falls back to `HEAD`. The DEFAULT empty
    *   array (a refused mount) still reproduces the bare `git add -A`. The detached
    *   `_teardownRunRoot` path commits through this same method, so it is covered too.
    * @returns {Promise<{ok:true,committed:boolean,sha:string|null}|
@@ -6799,7 +6804,7 @@ export class RunHarness extends EventEmitter {
    *   `fromStderr` records whether `message` embeds real stderr bytes (vs. the
    *   `exit N` fallback), so the caller's warn can tag its provenance truthfully.
    */
-  async _commitWork(info, branchRecord = this.state.branch, { excludePathspecs = [], forcePaths = [], unstagePaths = [] } = {}) {
+  async _commitWork(info, branchRecord = this.state.branch, { excludePathspecs = [], forcePaths = [], unstagePaths = [], startRef = null } = {}) {
     const cwd = info?.worktreeDir;
     if (!cwd) return { ok: true, committed: false, sha: null };
     if (this._isWorkspaceScan()) {
@@ -6809,6 +6814,9 @@ export class RunHarness extends EventEmitter {
     // ignoreAbort on every call: teardown runs after stop/error has aborted the
     // signal, so binding it would no-op these commands and lose the partial work.
     const gitOpts = { cwd, ignoreAbort: true };
+    const startTree = typeof startRef === 'string' && startRef ? startRef : null;
+    const exPaths = excludePathspecs.map((s) => s.replace(/^:\(exclude(?:,literal)?\)/, ''));
+    const literalExcludes = exPaths.map((p) => `:(literal)${p}`);
     const status = await this._git(['status', '--porcelain'], gitOpts);
     if (!status.ok) {
       if (!existsSync(cwd)) {
@@ -6833,26 +6841,37 @@ export class RunHarness extends EventEmitter {
       return { ok: false, step: 'not-written', code: RETAIN_REASONS.NOT_WRITTEN, message: notWrittenText(changed), files: changed, fromStderr: false };
     }
     if (!status.stdout.trim() && !forcePaths.length) {   // porcelain never lists an ignored deliverable (forcePaths)
-      this._log('git', 'info', 'No changes to commit (working tree clean).');
-      return { ok: true, committed: false, sha: null };
+      // A clean working tree is only "nothing to commit" when the excluded paths also still match the
+      // run-start tree: an agent that ran `git add -A` and committed a mount leaves the porcelain empty
+      // while the mount sits in the branch tip — the reset below is what removes it from the index.
+      let excludedDrifted = false;
+      if (excludePathspecs.length && startTree) {
+        const diff = await this._git(['diff', '--cached', '--quiet', startTree, '--', ...literalExcludes], gitOpts);
+        excludedDrifted = diff.code === 1;   // exit 1 = differs; 0 or any other exit (e.g. an unresolvable ref) = matches
+      }
+      if (!excludedDrifted) {
+        this._log('git', 'info', 'No changes to commit (working tree clean).');
+        return { ok: true, committed: false, sha: null };
+      }
     }
     // `git add -A -- . :(exclude)X` does not UNSTAGE what is already in the index: an agent that
     // ran `git add -f .claude/rules/worca` (the one way past the mount's `.gitignore` sentinel)
     // would otherwise put memory files on the kept branch, and on a resume the tracked guard would
-    // then refuse the mount for the rest of the run. Drop the exclusion set from the index first —
-    // a no-op (exit 0) when nothing under it is staged, thanks to --ignore-unmatch.
+    // then refuse the mount for the rest of the run. Put the exclusion set back to its run-start
+    // state first — a no-op (exit 0) when the index already matches, thanks to --ignore-unmatch.
     if (excludePathspecs.length) {
-      const exPaths = excludePathspecs.map((s) => s.replace(/^:\(exclude(?:,literal)?\)/, ''));
-      // Per path: `git reset HEAD -- <path>` restores HEAD's blob for a tracked path (so a staged edit of the
-      // project's own settings never rides into the try's commit — the exclude pathspec alone never unstages)
-      // and drops a staged-new file under the path (which a path-granular "HEAD tracks this dir" skip missed).
+      // Per path: `git reset <startRef|HEAD> -- <path>` returns the excluded path to its run-start state:
+      // it sets a path tracked at start to its start blob (so a staged edit of the project's own settings
+      // never rides into the try's commit — the exclude pathspec alone never unstages) and drops a path
+      // untracked at start from the index (even one the agent committed, and a staged-new file under the
+      // path, which a path-granular "HEAD tracks this dir" skip missed).
       // `:(literal)` keeps a `*`, `?` or `[` in a setup-made path from expanding as a glob.
-      const literal = exPaths.map((p) => `:(literal)${p}`);
-      const reset = await this._gitIndexWrite(['reset', '-q', 'HEAD', '--', ...literal], gitOpts);
+      const target = startTree || 'HEAD';
+      const reset = await this._gitIndexWrite(['reset', '-q', target, '--', ...literalExcludes], gitOpts);
       if (!reset.ok) {
         // An unborn HEAD (older git refuses `reset HEAD`): nothing is tracked, so dropping staged entries is safe.
         const head = await this._git(['rev-parse', '--verify', '--quiet', 'HEAD'], gitOpts);
-        if (!head.ok) await this._gitIndexWrite(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...literal], gitOpts);
+        if (!head.ok) await this._gitIndexWrite(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...literalExcludes], gitOpts);
         // HEAD exists yet git could not reset: fail safe — never remove the excluded paths from the index.
       }
     }

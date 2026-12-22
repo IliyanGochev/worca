@@ -15,8 +15,9 @@ import { homedir } from 'node:os';
 import { join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { worcaHome } from '../projects.mjs';
 import { hostGuardEnabled, hostGuardSystemPrompt } from '../host-guard.mjs';
-import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, writableRootsInWorcaHome, stampErrorClass, foldErrorClass } from './spawn.mjs';
+import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, writableRootsInWorcaHome } from './spawn.mjs';
 import { createRedactor } from '../redact.mjs';
+import { strongestClass } from '../recoverable-error.mjs';
 
 const str = (v) => (typeof v === 'string' ? v : '');
 
@@ -376,7 +377,7 @@ export async function runFamilyProcess(spec, {
         stdoutErrorDetail: () => normalizer.finish().error || '',
         classify: (m) => spec.classify(m),
         redactText: redactor ? (t) => redactor.text(t) : null,
-        spawnError: (err, pfx) => stampErrorClass(new Error(`${pfx}: ${err.message}`), /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null),
+        spawnError: (err, pfx) => Object.assign(new Error(`${pfx}: ${err.message}`), { errorClass: /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null }),
         onDone: (code) => ({ code }),
         onStderrLine: spec.fatalStderrRe ? (line) => {
           if (!fatal) { if (spec.fatalStderrRe.test(line)) { fatal = [line.trim()]; ctrl.abort(); } return; }
@@ -400,18 +401,14 @@ export async function runFamilyProcess(spec, {
         const f = normalizer.finish();
         if (f.error && err?.name !== 'AbortError' && !String(err.message).includes(f.error)) {
           err.message = `${bin}: ${f.error}: ${err.message}`;
-          foldErrorClass(err, spec.classify(f.error));
+          err.errorClass = strongestClass(err.errorClass ?? null, spec.classify(f.error));
         }
         err.sawOutput = sawOutput;
         throw err;
       });
       const final = normalizer.finish();
       if (capped && !signal?.aborted) throw turnCap();
-      if (final.error) {
-        const err = stampErrorClass(new Error(`${bin}: ${final.error}`), spec.classify(final.error));
-        err.sawOutput = true;
-        throw err;
-      }
+      if (final.error) throw Object.assign(new Error(`${bin}: ${final.error}`), { errorClass: spec.classify(final.error), sawOutput: true });
       return { text: final.text, exitCode: res.code };
     };
 

@@ -985,7 +985,8 @@ const tree = (cwd, ref) => git(cwd, ['ls-tree', '-r', '--name-only', ref]).split
 async function teardownCommit(o, wt) {
   const ec = await o._engineConfigState(wt, { ignoreAbort: true });
   const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
-    { excludePathspecs: o._excludePathspecs('pk'), forcePaths: ec.forced, unstagePaths: ec.owned });
+    { excludePathspecs: o._excludePathspecs('pk'), forcePaths: ec.forced, unstagePaths: ec.owned,
+      startRef: o.checkpointRefs?.pk ?? null });
   await removeInjectedPaths(wt, o._injectedFor('pk', wt));
   return commit;
 }
@@ -1280,18 +1281,20 @@ test('a project that ignores .claude/ still commits and stages: the memory exclu
   await o._stageWorkingTree({ ignoreAbort: true });
   assert.equal(git(wt, ['diff', '--name-status', base]).trim(), 'A\ta.txt', 'the reviewer sees the new file');
   assert.deepEqual(warns, []);
-  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null, { excludePathspecs: o._excludePathspecs('pk') });
+  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
   assert.equal(commit.ok, true, JSON.stringify(commit));
   assert.equal(commit.committed, true);
   assert.deepEqual(tree(wt, 'HEAD'), ['.gitignore', 'a.txt', 'seed.txt']);
 });
 
 test('a literal exclude pathspec is stripped to its path before git rm --cached, and a tracked exclude is never deleted', async () => {
-  const { wt, base } = linkedWorktree();
+  const { wt } = linkedWorktree();
   mkdirSync(join(wt, '.claude'), { recursive: true });
   writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{}}\n');
   git(wt, ['add', '.claude/settings.json']);
   git(wt, ['commit', '-qm', 'track settings']);
+  const base = git(wt, ['rev-parse', 'HEAD']).trim();
   writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{},"permissions":{}}\n');   // Worca's D72 edit
   git(wt, ['add', '.claude/settings.json']);   // already staged: the exclude pathspec alone never unstages it
   mkdirSync(join(wt, 'setup-out'), { recursive: true });
@@ -1302,7 +1305,7 @@ test('a literal exclude pathspec is stripped to its path before git rm --cached,
   o._trySetupPaths = ['setup-out'];
   o._tryPluginPaths = ['.claude/settings.json'];
   const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
-    { excludePathspecs: o._excludePathspecs('pk') });
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
   assert.equal(commit.ok, true, JSON.stringify(commit));
   assert.ok(!tree(wt, 'HEAD').includes('setup-out/z.txt'), 'the untracked setup path was dropped from the index, not committed');
   assert.equal(git(wt, ['show', 'HEAD:.claude/settings.json']).trim(), '{"hooks":{}}',
@@ -1311,18 +1314,19 @@ test('a literal exclude pathspec is stripped to its path before git rm --cached,
 });
 
 test('a tracked exclude directory: a staged-new file under it is dropped while the tracked file stays at HEAD', async () => {
-  const { wt, base } = linkedWorktree();
+  const { wt } = linkedWorktree();
   mkdirSync(join(wt, '.claude'), { recursive: true });
   writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{}}\n');
   git(wt, ['add', '.claude/settings.json']);
   git(wt, ['commit', '-qm', 'track settings']);
+  const base = git(wt, ['rev-parse', 'HEAD']).trim();
   writeFileSync(join(wt, '.claude', 'newfile'), 'agent staged this\n');
   git(wt, ['add', '-f', '.claude/newfile']);   // not in HEAD, force-staged under the tracked dir
   writeFileSync(join(wt, 'a.txt'), 'agent work\n');
   const o = harnessOn(wt, { engine: 'claude', base });
   o._tryPluginPaths = ['.claude'];
   const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
-    { excludePathspecs: o._excludePathspecs('pk') });
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
   assert.equal(commit.ok, true, JSON.stringify(commit));
   const files = tree(wt, 'HEAD');
   assert.ok(!files.includes('.claude/newfile'), 'a staged-new file under a HEAD-tracked exclude dir is not committed');
@@ -1344,13 +1348,115 @@ test('an exclude path with glob characters is matched literally: a tracked look-
   const o = harnessOn(wt, { engine: 'claude', base });
   o._trySetupPaths = ['out[1]'];
   const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
-    { excludePathspecs: o._excludePathspecs('pk') });
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
   assert.equal(commit.ok, true, JSON.stringify(commit));
   const files = tree(wt, 'HEAD');
   assert.ok(files.includes('out1'), 'the literal exclude out[1] did not glob-match the tracked out1');
   assert.equal(git(wt, ['show', 'HEAD:out1']).trim(), 'tracked');
   assert.ok(!files.includes('out[1]/x.txt'), 'the literal setup path was dropped from the index');
   assert.ok(files.includes('a.txt'));
+});
+
+test('an excluded mount the agent committed with add -A is dropped from the finished tree (dirty tree)', async () => {
+  const { wt, base } = linkedWorktree();
+  const o = harnessOn(wt, { engine: 'claude', base });
+  o.injectedPaths = { pk: [{ path: '.claude/skills/leak', kind: 'skill', source: null }] };
+  mkdirSync(join(wt, '.claude', 'skills', 'leak'), { recursive: true });
+  writeFileSync(join(wt, '.claude', 'skills', 'leak', 'SKILL.md'), 'mounted skill\n');
+  writeFileSync(join(wt, 'a.txt'), 'agent work\n');
+  git(wt, ['add', '-A']);
+  git(wt, ['commit', '-qm', 'agent commit with mount']);
+  const agentCommit = git(wt, ['rev-parse', 'HEAD']).trim();
+  writeFileSync(join(wt, 'b.txt'), 'later work\n');
+  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
+  assert.equal(commit.ok, true, JSON.stringify(commit));
+  assert.equal(commit.committed, true);
+  const files = tree(wt, 'HEAD');
+  assert.ok(!files.some((p) => p.startsWith('.claude/skills/')), `no mount in the finished tree: ${files.join(',')}`);
+  assert.ok(files.includes('a.txt'));
+  assert.ok(files.includes('b.txt'));
+  assert.ok(files.includes('seed.txt'));
+  assert.equal(git(wt, ['rev-parse', 'HEAD^']).trim(), agentCommit, 'the agent\'s own commit remains in history');
+});
+
+test('an excluded mount the agent committed with add -A is dropped even when the tree is clean', async () => {
+  const { wt, base } = linkedWorktree();
+  const o = harnessOn(wt, { engine: 'claude', base });
+  o.injectedPaths = { pk: [{ path: '.claude/skills/leak', kind: 'skill', source: null }] };
+  mkdirSync(join(wt, '.claude', 'skills', 'leak'), { recursive: true });
+  writeFileSync(join(wt, '.claude', 'skills', 'leak', 'SKILL.md'), 'mounted skill\n');
+  writeFileSync(join(wt, 'a.txt'), 'agent work\n');
+  git(wt, ['add', '-A']);
+  git(wt, ['commit', '-qm', 'agent commit with mount']);
+  const agentCommit = git(wt, ['rev-parse', 'HEAD']).trim();
+  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
+  assert.equal(commit.ok, true, JSON.stringify(commit));
+  assert.equal(commit.committed, true);
+  const files = tree(wt, 'HEAD');
+  assert.ok(!files.some((p) => p.startsWith('.claude/skills/')), `no mount in the finished tree: ${files.join(',')}`);
+  assert.ok(files.includes('a.txt'));
+  assert.ok(files.includes('seed.txt'));
+  assert.equal(git(wt, ['rev-parse', 'HEAD^']).trim(), agentCommit, 'the agent\'s own commit remains in history');
+});
+
+test('a tracked exclude the agent changed and committed returns to its run-start blob', async () => {
+  const { wt } = linkedWorktree();
+  mkdirSync(join(wt, '.claude'), { recursive: true });
+  writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{}}\n');
+  git(wt, ['add', '.claude/settings.json']);
+  git(wt, ['commit', '-qm', 'track settings']);
+  const base = git(wt, ['rev-parse', 'HEAD']).trim();
+  writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{},"pluginsOff":true}\n');
+  writeFileSync(join(wt, 'a.txt'), 'agent work\n');
+  git(wt, ['add', '-A']);
+  git(wt, ['commit', '-qm', 'agent commit']);
+  const o = harnessOn(wt, { engine: 'claude', base });
+  o._tryPluginPaths = ['.claude/settings.json'];
+  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: base });
+  assert.equal(commit.ok, true, JSON.stringify(commit));
+  assert.equal(commit.committed, true);
+  assert.equal(git(wt, ['show', 'HEAD:.claude/settings.json']).trim(), '{"hooks":{}}',
+    'the tracked exclude returns to its run-start blob, not HEAD\'s');
+  assert.ok(tree(wt, 'HEAD').includes('a.txt'));
+});
+
+test('no start ref known falls back to HEAD: a tracked exclude stays at HEAD\'s blob', async () => {
+  const { wt } = linkedWorktree();
+  mkdirSync(join(wt, '.claude'), { recursive: true });
+  writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{}}\n');
+  git(wt, ['add', '.claude/settings.json']);
+  git(wt, ['commit', '-qm', 'track settings']);
+  const base = git(wt, ['rev-parse', 'HEAD']).trim();
+  writeFileSync(join(wt, '.claude', 'settings.json'), '{"hooks":{},"pluginsOff":true}\n');
+  git(wt, ['add', '.claude/settings.json']);
+  git(wt, ['commit', '-qm', 'agent committed the edit']);
+  writeFileSync(join(wt, 'b.txt'), 'later work\n');
+  const o = harnessOn(wt, { engine: 'claude', base });
+  o._tryPluginPaths = ['.claude/settings.json'];
+  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
+    { excludePathspecs: o._excludePathspecs('pk') });
+  assert.equal(commit.ok, true, JSON.stringify(commit));
+  assert.equal(commit.committed, true);
+  assert.equal(git(wt, ['show', 'HEAD:.claude/settings.json']).trim(), '{"hooks":{},"pluginsOff":true}',
+    'with no start ref the reset targets HEAD, so HEAD\'s blob stays');
+  assert.ok(tree(wt, 'HEAD').includes('b.txt'));
+});
+
+test('an unresolvable start ref never blocks the commit', async () => {
+  const { wt, base } = linkedWorktree();
+  const o = harnessOn(wt, { engine: 'claude', base });
+  o.injectedPaths = { pk: [{ path: '.claude/skills/x', kind: 'skill', source: null }] };
+  mkdirSync(join(wt, '.claude', 'skills', 'x'), { recursive: true });
+  writeFileSync(join(wt, '.claude', 'skills', 'x', 'SKILL.md'), 'mounted skill\n');
+  writeFileSync(join(wt, 'a.txt'), 'agent work\n');
+  const commit = await o._commitWork({ worktreeDir: wt, branch: 'feat/cursor' }, null,
+    { excludePathspecs: o._excludePathspecs('pk'), startRef: '0'.repeat(40) });
+  assert.equal(commit.ok, true, JSON.stringify(commit));
+  assert.equal(commit.committed, true);
+  assert.ok(tree(wt, 'HEAD').includes('a.txt'));
 });
 
 test('the engine gate refuses a Claude step with no model (roleUnset) in the job refusal\'s words; none listed: no refusal', () => {

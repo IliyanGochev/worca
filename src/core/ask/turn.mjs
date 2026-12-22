@@ -1862,7 +1862,7 @@ class AskTurn extends EventEmitter {
         return await this._complete({
           kind: 'error',
           message: err?.message || String(err),
-          errorClass: err?.errorClass,               // keep an explicit null (a stamp is authoritative); undefined stays undefined
+          errorClass: err?.errorClass ?? undefined,
           notInstalled: (err && typeof err.notInstalled === 'string' && err.notInstalled) || null,
         });
       }

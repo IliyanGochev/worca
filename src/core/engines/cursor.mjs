@@ -45,8 +45,9 @@ import { join } from 'node:path';
 import { worcaHome } from '../projects.mjs';
 import { hostGuardEnabled, hostGuardSystemPrompt } from '../host-guard.mjs';
 import { CAPABILITY_KEYS } from './capabilities.mjs';
-import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, stampErrorClass, foldErrorClass } from './spawn.mjs';
+import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit } from './spawn.mjs';
 import { createRedactor } from '../redact.mjs';
+import { strongestClass } from '../recoverable-error.mjs';
 import { ARGV_INLINE_LIMIT } from './claude.mjs';
 import { ENGINE_PROJECT_FILES, projectFileOwned, writeProjectFiles, restoreProjectFiles } from './project-files.mjs';
 import { makeChatDescriptor } from './chat-descriptor.mjs';
@@ -477,7 +478,7 @@ export async function runCursorProcess({
         stdoutErrorDetail: () => normalizer.finish().error || '',
         classify: (m) => classifyCursorError(m),
         redactText: redactor ? (t) => redactor.text(t) : null,
-        spawnError: (err, pfx) => stampErrorClass(new Error(`${pfx}: ${err.message}`), /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null),
+        spawnError: (err, pfx) => Object.assign(new Error(`${pfx}: ${err.message}`), { errorClass: /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null }),
         onDone: (code) => ({ code }),
         onStdoutLine: (line) => {
           for (const e of normalizer.push(line)) {
@@ -492,7 +493,7 @@ export async function runCursorProcess({
         const f = normalizer.finish();
         if (f.error && err?.name !== 'AbortError' && err?.stream === 'err') {
           err.message = `${bin}: ${f.error}; ${err.message}`;
-          foldErrorClass(err, classifyCursorError(f.error));
+          err.errorClass = strongestClass(err.errorClass ?? null, classifyCursorError(f.error));
         }
         err.sawSession = sawSession;
         throw err;
@@ -502,11 +503,7 @@ export async function runCursorProcess({
     }
     const final = normalizer.finish();
     if (capped && !signal?.aborted) throw turnCap();
-    if (final.error) {
-      const err = stampErrorClass(new Error(`${bin}: ${final.error}`), classifyCursorError(final.error));
-      err.sawSession = sawSession;
-      throw err;
-    }
+    if (final.error) throw Object.assign(new Error(`${bin}: ${final.error}`), { errorClass: classifyCursorError(final.error), sawSession });
     return { text: final.text, exitCode: res.code };
   };
 

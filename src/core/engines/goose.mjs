@@ -56,8 +56,9 @@ import { agentIdentityFor } from '../agent-pool.mjs';
 import { currentOwner } from '../billing.mjs';
 import { hostGuardEnabled, hostGuardSystemPrompt } from '../host-guard.mjs';
 import { CAPABILITY_KEYS } from './capabilities.mjs';
-import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, stampErrorClass, foldErrorClass } from './spawn.mjs';
+import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit } from './spawn.mjs';
 import { createRedactor } from '../redact.mjs';
+import { strongestClass } from '../recoverable-error.mjs';
 import { scopeLauncherEnv } from '../mcp/launch.mjs';
 import { expandMcpRefs } from './codex.mjs';
 import { ARGV_INLINE_LIMIT } from './claude.mjs';
@@ -510,7 +511,7 @@ export async function runGooseProcess({
       stdoutErrorDetail: () => { const e = normalizer.finish().error; return e && e !== NO_COMPLETE ? e : ''; },
       classify: (m) => classifyGooseError(m),
       redactText: redactor ? (t) => redactor.text(t) : null,
-      spawnError: (err, pfx) => stampErrorClass(new Error(`${pfx}: ${err.message}`), /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null),
+      spawnError: (err, pfx) => Object.assign(new Error(`${pfx}: ${err.message}`), { errorClass: /ENOENT|EINVAL/.test(String(err.code || err.message)) ? 'network' : null }),
       onDone: (code) => ({ code }),
       onStdoutLine: (line) => { for (const e of normalizer.push(line)) emit(e); },
     }).catch((err) => {
@@ -518,7 +519,7 @@ export async function runGooseProcess({
       const f = normalizer.finish();
       if (f.error && f.error !== NO_COMPLETE && err?.name !== 'AbortError') {
         err.message = `${bin}: ${f.error}: ${err.message}`;
-        foldErrorClass(err, classifyGooseError(f.error));
+        err.errorClass = strongestClass(err.errorClass ?? null, classifyGooseError(f.error));
       }
       err.sawSession = sawSession;
       throw err;
@@ -526,11 +527,7 @@ export async function runGooseProcess({
     for (const e of normalizer.end()) emit(e);
     const final = normalizer.finish();
     if (capped && !signal?.aborted) throw turnCap();
-    if (final.error) {
-      const err = stampErrorClass(new Error(`${bin}: ${final.error}`), classifyGooseError(final.error));
-      err.sawSession = sawSession;
-      throw err;
-    }
+    if (final.error) throw Object.assign(new Error(`${bin}: ${final.error}`), { errorClass: classifyGooseError(final.error), sawSession });
     if (final.turnLimit) throw Object.assign(new Error(`${bin}: goose stopped at its own turn limit before finishing (GOOSE_MAX_TURNS); raise it, or split the task`), { sawSession });
     return { final, sessionName, exitCode: res.code };
   };
