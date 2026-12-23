@@ -7,7 +7,7 @@
 // configuration when well-formed, but its userinfo/query/fragment form can carry a credential, so it is
 // dropped from every spawn — agent, script, action and git child (no child needs a code host's REST base).
 import { isGitlabHost } from '../shared/gitlab-remote.mjs';
-import { hasTokenShape } from './mcp-secrets.mjs';
+import { hasTokenShape, GITLAB_TOKEN_FAMILIES } from './mcp-secrets.mjs';
 import { GITLAB_CREDENTIAL_KEYS, stripGitlabCredentials, GITLAB_API_BASE_KEY, stripGitlabApiBase } from './gitlab-credential-keys.mjs';
 import { stripGithubCredentials } from './github-credentials.mjs';
 import { stripAzureCredentials } from './azure-credentials.mjs';
@@ -135,10 +135,18 @@ export function gitlabEnv(role, host, base = process.env) {
   return withGitlabToken(env, tokenOf(c, role), host);
 }
 
-/** Headers for one REST call to a GitLab host: PRIVATE-TOKEN for a personal access token (glpat-), Bearer for
- *  an OAuth token. null when there is no token for `role`. */
+// GitLab's PRIVATE-TOKEN header resolves only PAT-backed tokens (PersonalAccessToken rows: `glpat-` and the
+// service-account `glsoat-`). The other families in the shared GITLAB_TOKEN_FAMILIES source are not REST access
+// tokens at all — a deploy token (`gldt-`) needs `Deploy-Token` (not sent here), a job token (`glcbt-`) `JOB-TOKEN`,
+// and runner/trigger/feed/OAuth-app secrets are not API credentials — so they fail under PRIVATE-TOKEN just as they
+// did under Bearer; only a genuine OAuth token is a Bearer. The header choice is still driven by the shared family
+// source so a new PAT-like family is routed without a second prefix list.
+const GITLAB_TOKEN_PREFIX_RE = new RegExp(`^${GITLAB_TOKEN_FAMILIES}-`);
+
+/** Headers for one REST call to a GitLab host: PRIVATE-TOKEN for any GitLab token family (resolved upstream only
+ *  for the PAT-backed `glpat-`/`glsoat-`), Bearer for a genuine OAuth token. null when there is no token for `role`. */
 export function gitlabAuthHeader(role, env = process.env) {
   const t = tokenOf(readGitlabCredentials(env), role);
   if (!t) return null;
-  return t.startsWith('glpat-') ? { 'PRIVATE-TOKEN': t } : { authorization: `Bearer ${t}` };
+  return GITLAB_TOKEN_PREFIX_RE.test(t) ? { 'PRIVATE-TOKEN': t } : { authorization: `Bearer ${t}` };
 }

@@ -59,10 +59,12 @@ test('gitlab-remote: host, project path, MR and issue URLs', async () => {
       assert.deepEqual(parseGitlabMrUrl(gitlabMrUrl(ID, 7)), { ...ID, number: 7, url: gitlabMrUrl(ID, 7) });
       assert.equal(parseGitlabMrUrl('https://GitLab.com/group/sub/project/-/merge_requests/12').host, 'gitlab.com');
     } },
-    { name: 'parseGitlabMrUrl: trailing slash, query and fragment drop from the canonical url', run: () => {
+    { name: 'parseGitlabMrUrl: trailing slash, tail, query and fragment drop from the canonical url', run: () => {
       const canonical = 'https://gitlab.com/group/sub/project/-/merge_requests/12';
       const result = { ...ID, number: 12, url: canonical };
       assert.deepEqual(parseGitlabMrUrl(canonical + '/'), result);
+      assert.deepEqual(parseGitlabMrUrl(canonical + '/diffs'), result);
+      assert.deepEqual(parseGitlabMrUrl(canonical + '/files?x=1#note'), result);
       assert.deepEqual(parseGitlabMrUrl(canonical + '?foo=1'), result);
       assert.deepEqual(parseGitlabMrUrl(canonical + '#note_1'), result);
       assert.deepEqual(parseGitlabMrUrl(canonical + '/?x=1#c'), result);
@@ -72,7 +74,6 @@ test('gitlab-remote: host, project path, MR and issue URLs', async () => {
         'https://gitlab.com/group/sub/project/-/merge_requests/0',
         'https://gitlab.com/group/sub/project/-/merge_requests/abc',
         'https://gitlab.com/group/sub/project/-/merge_requests/',
-        'https://gitlab.com/group/sub/project/-/merge_requests/12/extra',
         'https://gitlab.com/group/sub/project/merge_requests/12',
         'https://gitlab.com/project/-/merge_requests/12',
         'https://github.com/o/r/pull/1',

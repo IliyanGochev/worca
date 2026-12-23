@@ -31,6 +31,7 @@ import { chatDescriptor } from '../engines/chat.mjs';
 import { chatSignInEnv } from '../engines/chat-descriptor.mjs';
 import { homeConfigsAllowed } from '../mcp/discover.mjs';
 import { isGitlabHostAllowed, gitlabApiBase } from '../gitlab-credentials.mjs';
+import { isBitbucketServerHost } from '../bitbucket-server-credentials.mjs';
 
 /** Absolute path of the worca MCP server script — the `serverPath` of buildMcpConfig (P2 never guesses it). */
 export const ASK_MCP_SERVER_PATH = fileURLToPath(new URL('./mcp-stdio.mjs', import.meta.url));
@@ -310,7 +311,7 @@ function gitlabBaseEnv(env) {
   if (!raw) return {};
   let host;
   try { host = new URL(raw).hostname.toLowerCase(); } catch { return {}; }
-  if (!isGitlabHostAllowed(host, env)) return {};
+  if (!isGitlabHostAllowed(host, env) || isBitbucketServerHost(host, env)) return {};
   return { WORCA_GITLAB_API_BASE: gitlabApiBase(host, env) };
 }
 

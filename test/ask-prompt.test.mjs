@@ -1069,6 +1069,8 @@ test('thread facts: ctx.followed gives the followed-run line; the old ctx.shape 
   const run = { id: 'aaaa0002', title: 'Add a chart', status: 'done', finished: true, pr: { number: 41, state: 'open' }, rounds: 2 };
   const r = buildContextHeader({ followed: { run } });
   assert.match(r, /^followed run aaaa0002 "Add a chart" done PR #41 open · 2 rounds$/m);
+  const gl = buildContextHeader({ followed: { run: { ...run, pr: { number: 12, state: 'open', mr: true } } } });
+  assert.match(gl, /^followed run aaaa0002 "Add a chart" done MR #12 open · 2 rounds$/m);
   assert.ok(!/^(feature|followed run) /m.test(buildContextHeader({ shape: { run } })), 'ctx.shape is no key any more');
   assert.ok(!/^(feature|followed run) /m.test(buildContextHeader({})));
 });

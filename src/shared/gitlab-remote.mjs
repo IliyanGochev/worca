@@ -2,7 +2,8 @@
 // GitLab remote identity, shared by the server (forge.mjs, metrics, clone, merge requests) and browser code:
 // pure, no imports. A repository is { host, owner: <full namespace>, repo: <project> }; owner keeps every
 // group/subgroup segment, so `group/sub/project` never collapses to `sub/project`. A merge-request web URL
-// is <webBase>/<owner>/<repo>/-/merge_requests/<iid>; an issue URL is the same path with /-/issues/<n>.
+// is <webBase>/<owner>/<repo>/-/merge_requests/<iid> (a tail after the iid is ignored); an issue URL is the
+// same path with /-/issues/<n>.
 // `<webBase>` is the instance's web base (`https://<host>` or `https://<host>/<prefix>` for a self-managed
 // install served under a sub-path); the core caller passes `gitlabWebBase(host, env)`. This module never
 // reads the environment, and knows only the fixed public host — the self-managed allow-list lives in core.
@@ -69,7 +70,9 @@ function parseWebUrl(url, webBase, marker) {
   }
 
   const i = projectSegs.findIndex((s, j) => s === '-' && projectSegs[j + 1] === marker);
-  if (i < 0 || projectSegs.length !== i + 3) return null;
+  // A tail after the number (/diffs, /files, /notes) is ignored, so one parser answers for every module that reads
+  // a merge-request or issue URL (forge.mjs, metrics, the client, the run model and the chat chips agree).
+  if (i < 0 || projectSegs.length < i + 3) return null;
   const raw = projectSegs[i + 2];
   if (!NUM_RE.test(raw)) return null;
   const number = Number(raw);

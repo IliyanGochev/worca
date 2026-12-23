@@ -76,10 +76,15 @@ test('isGitlabHostAllowed: gitlab.com always, a self-managed host only from the 
   assert.equal(isGitlabHostAllowed(42, env), false);
 });
 
-test('gitlabAuthHeader: PRIVATE-TOKEN for a PAT, Bearer for an OAuth token, null without one', async () => {
+test('gitlabAuthHeader: PRIVATE-TOKEN for any GitLab access token family, Bearer for a genuine OAuth token, null without one', async () => {
   await checkRows([
-    { name: 'glpat- personal access token', run: () => assert.deepEqual(
-      gitlabAuthHeader('read', { WORCA_GITLAB_TOKEN: 'glpat-abc' }), { 'PRIVATE-TOKEN': 'glpat-abc' }) },
+    // Every family the shared GITLAB_TOKEN_FAMILIES source knows is an access token, not an OAuth bearer.
+    ...['glpat', 'gldt', 'glrt', 'glptt', 'glcbt', 'glimt', 'glft', 'glsoat', 'glffct', 'gloas', 'glagent'].map((family) => ({
+      name: `${family}- access token family → PRIVATE-TOKEN`, run: () => assert.deepEqual(
+        gitlabAuthHeader('read', { WORCA_GITLAB_TOKEN: `${family}-abc123` }), { 'PRIVATE-TOKEN': `${family}-abc123` }),
+    })),
+    { name: 'write role uses the write token', run: () => assert.deepEqual(
+      gitlabAuthHeader('write', { WORCA_GITLAB_READ_TOKEN: 'glpat-r', WORCA_GITLAB_WRITE_TOKEN: 'glsoat-w' }), { 'PRIVATE-TOKEN': 'glsoat-w' }) },
     { name: 'OAuth token', run: () => assert.deepEqual(
       gitlabAuthHeader('write', { WORCA_GITLAB_WRITE_TOKEN: 'oauth-xyz' }), { authorization: 'Bearer oauth-xyz' }) },
     { name: 'no token for the role', run: () => assert.equal(gitlabAuthHeader('write', { WORCA_GITLAB_READ_TOKEN: 'glpat-r' }), null) },

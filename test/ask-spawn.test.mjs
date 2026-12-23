@@ -270,6 +270,10 @@ test('buildMcpConfig: the child knows the GitLab host allow-list and the sanitis
   const foreign = buildMcpConfig({ homeBase: '/h', threadId: 't', serverPath: '/s.mjs',
     env: { WORCA_GITLAB_HOSTS: 'gitlab.example.com', WORCA_GITLAB_API_BASE: 'https://other.example.com/gitlab/api/v4' } }).mcpServers.worca.env;
   assert.equal('WORCA_GITLAB_API_BASE' in foreign, false);
+  // A host in both allow-lists is Bitbucket Server, so it is not GitLab configuration the child uses: not forwarded.
+  const dual = buildMcpConfig({ homeBase: '/h', threadId: 't', serverPath: '/s.mjs',
+    env: { WORCA_GITLAB_HOSTS: 'bbs.example.com', WORCA_BB_SERVER_HOSTS: 'bbs.example.com', WORCA_GITLAB_API_BASE: 'https://bbs.example.com/gitlab/api/v4' } }).mcpServers.worca.env;
+  assert.equal('WORCA_GITLAB_API_BASE' in dual, false);
   // Unset stays byte-identical to the baseline.
   assert.deepEqual(buildMcpConfig({ homeBase: '/h', threadId: 't', serverPath: '/s.mjs', env: {} }).mcpServers.worca.env,
     { WORCA_HOME: resolve('/h'), WORCA_ASK_THREAD_ID: 't' });
