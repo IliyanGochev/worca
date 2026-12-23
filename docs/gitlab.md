@@ -98,8 +98,30 @@ fails with *GitHub pull request failed: …*.
    requests.
    Container: [docker.md](docker.md). Railway: [deploy-railway.md](deploy-railway.md).
 
+**The token never reaches a spawned child.** `WORCA_GITLAB_TOKEN`, `WORCA_GITLAB_READ_TOKEN`,
+`WORCA_GITLAB_WRITE_TOKEN`, `WORCA_GITLAB_GIT_TOKEN` and `WORCA_GITLAB_API_BASE` are stripped from every
+spawned child — agent, terminal, script and action — by the chain `actionBaseEnv`
+(`src/core/actions/spawn.mjs`) → `stripHostCredentials` (`src/core/host-credentials.mjs`) →
+`stripGitlabCredentials` / `stripGitlabApiBase` (`src/core/gitlab-credential-keys.mjs`), the same boundary
+as the other forge tokens. Agents and scripts reach that same `stripHostCredentials` directly, through
+`composeSpawnEnv` (`src/core/engines/spawn.mjs`) and `scriptBaseEnv`
+(`src/core/graph/script-runner.mjs`); a terminal reaches it through `actionBaseEnv` (`terminalEnv`,
+`src/core/terminal/context.mjs`), and so does every action. `WORCA_GITLAB_GIT_TOKEN` is the internal per-call
+helper variable, not operator configuration; the raw `WORCA_GITLAB_API_BASE` is stripped from every spawn,
+and only a sanitised, credential-free base may be given back to an engine adapter's MCP child. So a run's
+git access works through worca's own per-call helper — `withGitlabToken` / `gitlabEnv` in
+`src/core/gitlab-credentials.mjs`, a credential helper scoped to `credential.https://<host>` — or the
+machine's git credential manager, never through the inherited environment. `WORCA_GITLAB_HOSTS` is
+deliberately **not** stripped: children may need the allow-list, and it holds plain host names, not a
+secret. (This is about spawned children; some server-side local git calls do not go through those
+wrappers.)
+
 Without a token, a call that needs one fails with *no GitLab credential: set WORCA_GITLAB_TOKEN where worca
 runs*.
+
+`worca doctor` prints a `GitLab:` line saying which of `WORCA_GITLAB_TOKEN`, `WORCA_GITLAB_READ_TOKEN`
+and `WORCA_GITLAB_WRITE_TOKEN` are set and which self-managed hosts `WORCA_GITLAB_HOSTS` allow-lists; it
+never prints a token value.
 
 **Tokens expire or get revoked.** When one does, merge-request calls fail with *GitLab refused the
 token (expired, revoked, or missing a scope)* (a push runs through git and fails with *git push failed:*
@@ -110,6 +132,21 @@ the team metrics page says *GitLab refused the token in `WORCA_GITLAB_TOKEN`: ch
 expired and has the api scope.* Without any token, team metrics say *Merge dates for GitLab repositories
 need a token: set `WORCA_GITLAB_TOKEN` (api scope) where worca runs.*, and clone works for public
 repositories only.
+
+**A project with merge requests disabled is not a token problem.** GitLab answers 403 on every
+merge-request endpoint of such a project, so a valid token looks refused. Creating or reading one there
+instead fails with:
+
+    Merge requests are disabled on this project (<web_url>): enable them under the project's Merge request settings.
+
+and creating one as a user who may not (the project reports `can_create_merge_request_in: false`) fails with:
+
+    This token's user cannot create merge requests in this project (<web_url>): check the user's role and the project's Merge request settings.
+
+The generic *GitLab refused the token (expired, revoked, or missing a scope)* message is kept for a 401,
+and for a 403 on a project that does allow merge requests. Creating one surfaces the refusal through the
+run's pull-request error (*GitLab pull request failed: …*); reading one surfaces through Watch PR and the
+team metrics page's *GitLab did not answer for some pull requests: …*.
 
 ## Repository URLs
 
@@ -167,8 +204,11 @@ needs `read_api` (or `api`). Creating, updating, commenting and replying need `a
 
 ## Verified against
 
-Not yet checked against a live GitLab instance. The merge-request client and Watch PR were exercised
-against a scripted REST host (a fake fetch, never the network), for `gitlab.com`, a self-managed host and
-a sub-path install; the URL spellings, clone planning and the credential boundary were exercised with real
-git and the test suite. A first live run on a real project should confirm GitLab's `detailed_merge_status`
-values, the commit-status listing and the project-visibility read against the instance's version.
+A first live check against a self-managed instance (`gitlab.iliyans.net`) confirmed the merge-request
+create and read path, and found that a project with merge requests disabled answers 403 on its
+merge-request endpoints — which is why those refusals name the project rather than the token. The merge-request
+client and Watch PR were otherwise exercised against a scripted REST host (a fake fetch, never the network),
+for `gitlab.com`, a self-managed host and a sub-path install; the URL spellings, clone planning and the
+credential boundary were exercised with real git and the test suite. A second pass over a live project
+should still confirm GitLab's `detailed_merge_status` values, the commit-status listing and the
+project-visibility read against the instance's version.

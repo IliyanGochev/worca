@@ -73,8 +73,10 @@ const underBase = (u, baseUrl) => u.protocol === 'https:' && u.origin === baseUr
  * read inside a write); a 429, or a 403 saying rate limit, records the window (Retry-After honoured) and throws
  * RateLimitedError keyed { host, resource: 'api' }. Redirects are followed by hand (at most 3): a hop off the API
  * base's origin or path is refused and never carries the header. `text: true` reads the body as text into `text`.
+ * `mrProject` names the project a `/merge_requests` call belongs to: on a 403 the transport checks
+ * `merge_requests_enabled` before blaming the token.
  */
-async function glFetch(role, url, { method = 'GET', body, env = process.env, text = false,
+async function glFetch(role, url, { method = 'GET', body, env = process.env, text = false, mrProject = null,
   auth = gitlabAuthHeader(role, env), timeoutMs = GITLAB_TIMEOUT_MS, gate = true } = {}) {
   if (!auth) throw fail('auth', 'no GitLab credential: set WORCA_GITLAB_TOKEN where worca runs');
   let u;
@@ -127,12 +129,39 @@ async function glFetch(role, url, { method = 'GET', body, env = process.env, tex
     const msg = typeof json?.message === 'string' ? json.message : '';
     const message = `GitLab ${res.status}${msg ? `: ${msg}` : ''}`;
     if (res.status === 429 || (res.status === 403 && isRateLimitText(msg))) throw limited(message);
+    // A 401 is always a credential failure. A 403 may be one, or a project with merge requests switched off
+    // answering every MR endpoint with 403 — so ask the project before blaming the token.
+    const disabled = res.status === 403 && mrProject ? await disabledProjectOf(mrProject, env, auth) : null;
+    if (disabled) throw fail('failed', mergeRequestsDisabledMessage(disabled, mrProject, env), { status: res.status, body: json });
     if (res.status === 401 || res.status === 403) {
       throw fail('auth', 'GitLab refused the token (expired, revoked, or missing a scope)', { status: res.status });
     }
     throw fail('failed', message, { status: res.status, body: json });
   }
   return { status: res.status, json };
+}
+
+/** The project's web URL as the instance answered it, else the URL derived from the coords (keeps an install prefix). */
+function projectWebUrl(project, coords, env) {
+  const web = typeof project?.web_url === 'string' ? project.web_url.trim().replace(/\/+$/, '') : '';
+  return web || `${gitlabWebBase(coords.host, env)}/${coords.owner}/${coords.repo}`;
+}
+
+/** A project with merge requests switched off is not a token problem, and GitLab says so with a 403 on every MR
+ *  endpoint — so the refusal names the project and the setting. Neither message ever carries a token. */
+const mergeRequestsDisabledMessage = (project, coords, env) =>
+  `Merge requests are disabled on this project (${projectWebUrl(project, coords, env)}): enable them under the project's Merge request settings.`;
+const cannotCreateMergeRequestMessage = (project, coords, env) =>
+  `This token's user cannot create merge requests in this project (${projectWebUrl(project, coords, env)}): check the user's role and the project's Merge request settings.`;
+
+/** The project a 403 belongs to, when it has merge requests switched off; null on any failure of the read — a 401,
+ *  a 403, a 404, a 429 or a network error all leave the original token-refused auth error standing, so a 403 is
+ *  never turned into something else by a probe that itself failed. The read carries no `mrProject`: it cannot loop. */
+async function disabledProjectOf(coords, env, auth) {
+  try {
+    const { json } = await glFetch('read', projectApi(coords, env), { env, gate: false, auth });
+    return json?.merge_requests_enabled === false ? json : null;
+  } catch { return null; }
 }
 
 const isDraftOf = (mr) => mr?.draft === true || /^Draft:\s/i.test(String(mr?.title || ''));
@@ -184,12 +213,12 @@ export async function available({ env = process.env } = {}) {
     : { ok: false, reason: 'GitLab is not configured: set WORCA_GITLAB_TOKEN (a personal access token with the api scope) where worca runs' };
 }
 
-async function resolveProjectId(coords, env) {
+async function resolveProject(coords, env) {
   // Part of a create (a write): never held; the write token also covers the read when no read token is set.
   const { json } = await glFetch('read', projectApi(coords, env), { env, gate: false, auth: readWithinWrite(env) });
   const id = json?.id;
   if (!Number.isSafeInteger(id)) throw fail('failed', `GitLab answered without a project id for ${coords.owner}/${coords.repo}`);
-  return id;
+  return json;
 }
 
 /** @returns {Promise<PrCreateResult>} */
@@ -214,19 +243,33 @@ export async function createPr({ base, head, title, body = '', baseRepo, pushRep
   // Part of a create (a write): never held; the write token also covers the read when no read token is set.
   const findOpen = async () => {
     const q = `state=opened&source_branch=${enc(head)}&per_page=100`;
-    const { json } = await glFetch('read', projectApi(coords, env, `/merge_requests?${q}`), { env, gate: false, auth: readWithinWrite(env) });
+    const { json } = await glFetch('read', projectApi(coords, env, `/merge_requests?${q}`),
+      { env, gate: false, auth: readWithinWrite(env), mrProject: coords });
     if (!Array.isArray(json)) throw fail('failed', 'malformed GitLab merge request listing');
     const hit = json.find((mr) => mr && Number.isInteger(mr.iid) && mr.source_branch === head && mr.target_branch === base
       && ownSourceOf(mr, sourceId, targetId));
     return hit ? { url: gitlabMrUrl(coords, hit.iid, gitlabWebBase(coords.host, env)), number: hit.iid } : null;
   };
   try {
+    // The TARGET project is read once, before any merge-request call: a project with merge requests switched off
+    // answers 403 on every one of them, and that is a setting to name, not a credential failure.
+    const target = await resolveProject(coords, env);
+    if (target.merge_requests_enabled === false) {
+      return { ok: false, kind: 'failed', error: mergeRequestsDisabledMessage(target, coords, env) };
+    }
     if (fork) {
-      [targetId, sourceId] = await Promise.all([resolveProjectId(coords, env), resolveProjectId(sourceCoords, env)]);
+      // The gate is the target's: the merge request is opened in it and read from it. The source project is only
+      // id-resolved, so a fork whose own merge requests are off still opens one against a target that allows them.
+      sourceId = (await resolveProject(sourceCoords, env)).id;
+      targetId = target.id;
     }
     // An open MR for this branch pair is reused as-is (GitLab answers a duplicate create with an error).
     const found = await findOpen();
     if (found) return { ok: true, url: found.url, number: found.number, existed: true };
+    // After the reuse lookup: an existing merge request is reused even when this user may not open another.
+    if (target.can_create_merge_request_in === false) {
+      return { ok: false, kind: 'failed', error: cannotCreateMergeRequestMessage(target, coords, env) };
+    }
     const baseTitle = title || head;
     const payload = {
       source_branch: head, target_branch: base,
@@ -237,7 +280,7 @@ export async function createPr({ base, head, title, body = '', baseRepo, pushRep
     const postUrl = fork ? `${gitlabApiBase(coords.host, env)}/projects/${targetId}/merge_requests` : projectApi(coords, env, '/merge_requests');
     let json;
     try {
-      ({ json } = await glFetch('write', postUrl, { method: 'POST', body: payload, env }));
+      ({ json } = await glFetch('write', postUrl, { method: 'POST', body: payload, env, mrProject: coords }));
     } catch (e) {
       // A racing create answers 400/409: retry once as the reuse lookup (only the POST retries, never the lookup).
       if (e?.status === 400 || e?.status === 409) {
@@ -261,7 +304,7 @@ export async function viewPr({ prUrl, withMergeable = false, env = process.env, 
   const p = parseMr(prUrl, env);
   if (!p) return null;
   try {
-    const { json } = await glFetch('read', mrApi(p, p.number, env), { env });
+    const { json } = await glFetch('read', mrApi(p, p.number, env), { env, mrProject: p });
     const pr = toPr(p, json, env);
     if (!pr.state || pr.number == null) throw fail('failed', 'malformed GitLab merge request');
     return pr;
@@ -286,7 +329,7 @@ export async function findPrForBranch({ head, baseRepo, includeClosed = false, w
   const coords = { host, owner: baseRepo.owner, repo: baseRepo.repo };
   try {
     const q = `state=all&source_branch=${enc(head)}&per_page=100`;
-    const { json } = await glFetch('read', projectApi(coords, env, `/merge_requests?${q}`), { env });
+    const { json } = await glFetch('read', projectApi(coords, env, `/merge_requests?${q}`), { env, mrProject: coords });
     if (!Array.isArray(json)) throw fail('failed', 'malformed GitLab merge request listing');
     const raw = json.filter((mr) => mr && Number.isInteger(mr.iid) && mr.source_branch === head);
     const pick = (state) => raw.find((mr) => STATE[mr.state] === state);
@@ -296,7 +339,7 @@ export async function findPrForBranch({ head, baseRepo, includeClosed = false, w
     const pr = toPr(coords, hit, env);
     if (!withMergeable || pr.state !== 'OPEN' || pr.number == null) return pr;
     try {
-      const { json: full } = await glFetch('read', mrApi(coords, pr.number, env), { env });
+      const { json: full } = await glFetch('read', mrApi(coords, pr.number, env), { env, mrProject: coords });
       return { ...pr, mergeable: mergeableOf(full) };
     } catch (e) {
       if (e?.status === 429) throw e;    // the watcher backs off on a rate limit
@@ -319,7 +362,7 @@ export async function listPullRequestsForBranches(coords, branches, { maxPages =
   let complete = true;
   for (let page = 1; page <= maxPages; page++) {
     const q = `state=all&per_page=100&page=${page}${minTime ? `&updated_after=${enc(minTime)}` : ''}`;
-    const { json } = await glFetch('read', projectApi(c, env, `/merge_requests?${q}`), { env });
+    const { json } = await glFetch('read', projectApi(c, env, `/merge_requests?${q}`), { env, mrProject: c });
     if (!Array.isArray(json)) throw fail('failed', 'malformed GitLab merge request listing');
     prs.push(...json.filter((mr) => mr && typeof mr.source_branch === 'string' && want.has(mr.source_branch)));
     if (json.length < 100) return { prs, complete: true };
@@ -341,10 +384,10 @@ export async function markReady({ prUrl, env = process.env } = {}) {
   if (!p) return { ok: false, error: 'invalid GitLab merge request URL' };
   try {
     // Part of a write: never held; the write token also covers the read when no read token is set.
-    const { json } = await glFetch('read', mrApi(p, p.number, env), { env, gate: false, auth: readWithinWrite(env) });
+    const { json } = await glFetch('read', mrApi(p, p.number, env), { env, gate: false, auth: readWithinWrite(env), mrProject: p });
     const title = typeof json?.title === 'string' ? json.title : '';
     if (!/^Draft:\s/i.test(title)) return { ok: true };
-    await glFetch('write', mrApi(p, p.number, env), { method: 'PUT', body: { title: title.replace(/^Draft:\s*/i, '') }, env });
+    await glFetch('write', mrApi(p, p.number, env), { method: 'PUT', body: { title: title.replace(/^Draft:\s*/i, '') }, env, mrProject: p });
     return { ok: true };
   } catch (e) { return { ok: false, error: e?.message || String(e) }; }
 }
@@ -358,7 +401,7 @@ export async function closePr({ prUrl, comment = '', env = process.env } = {}) {
     if (!c.ok) return { ok: false, error: c.error };
   }
   try {
-    await glFetch('write', mrApi(p, p.number, env), { method: 'PUT', body: { state_event: 'close' }, env });
+    await glFetch('write', mrApi(p, p.number, env), { method: 'PUT', body: { state_event: 'close' }, env, mrProject: p });
     return { ok: true };
   } catch (e) { return { ok: false, error: e?.message || String(e) }; }
 }
@@ -368,7 +411,7 @@ export async function prComment({ prUrl, body, env = process.env } = {}) {
   const p = parseMr(prUrl, env);
   if (!p) return { ok: false, class: 'failed', error: 'invalid GitLab merge request URL' };
   try {
-    await glFetch('write', mrApi(p, p.number, env, '/notes'), { method: 'POST', body: { body: String(body ?? '') }, env });
+    await glFetch('write', mrApi(p, p.number, env, '/notes'), { method: 'POST', body: { body: String(body ?? '') }, env, mrProject: p });
     return { ok: true };
   } catch (e) { return watchFailure(e); }
 }
@@ -379,7 +422,7 @@ export async function replyToThread({ prUrl, threadId, body, env = process.env }
   const id = typeof threadId === 'string' ? threadId.trim() : (threadId == null ? '' : String(threadId));
   if (!p || !id) return { ok: false, class: 'failed', error: 'invalid thread reply request' };
   try {
-    await glFetch('write', mrApi(p, p.number, env, `/discussions/${enc(id)}/notes`), { method: 'POST', body: { body: String(body ?? '') }, env });
+    await glFetch('write', mrApi(p, p.number, env, `/discussions/${enc(id)}/notes`), { method: 'POST', body: { body: String(body ?? '') }, env, mrProject: p });
     return { ok: true };
   } catch (e) { return watchFailure(e); }
 }
@@ -522,7 +565,7 @@ function commentsOf(notes, trustOf) {
 /** The MR and everything the watch and the checks line read about it. `threads: false` skips discussions and trust. */
 async function readPr(p, env, { threads: withThreads = true } = {}) {
   // GitLab returns diverged_commits_count only when asked: include_diverged_commits_count=true makes behindBy real.
-  const { json: mr } = await glFetch('read', mrApi(p, p.number, env, '?include_diverged_commits_count=true'), { env });
+  const { json: mr } = await glFetch('read', mrApi(p, p.number, env, '?include_diverged_commits_count=true'), { env, mrProject: p });
   const state = STATE[mr?.state];
   const branch = typeof mr?.source_branch === 'string' && mr.source_branch ? mr.source_branch : null;
   const base = typeof mr?.target_branch === 'string' && mr.target_branch ? mr.target_branch : null;
@@ -605,7 +648,7 @@ export async function failedBuildLog({ prUrl, databaseId, env = process.env } = 
   if (!p || !Number.isSafeInteger(databaseId) || databaseId <= 0) return { ok: false, class: 'failed', error: 'invalid build log request' };
   try {
     // A fork MR's pipeline (and its jobs) live in the source project; the job trace is read there.
-    const mr = await optional(glFetch('read', mrApi(p, p.number, env), { env }), { json: null });
+    const mr = await optional(glFetch('read', mrApi(p, p.number, env), { env, mrProject: p }), { json: null });
     const sp = sourceProjectOf(p, mr.json);
     const { text } = await glFetch('read', projectApi(sp, env, `/jobs/${databaseId}/trace`), { env, text: true });
     return { ok: true, text: String(text).split(/\r?\n/).slice(-LOG_LINES).join('\n') };
@@ -623,7 +666,7 @@ export async function mrSummary({ prUrl, env = process.env, timeoutMs = CHIP_TIM
   try {
     const p = parseMr(prUrl, env);
     if (!p) return null;
-    const { json } = await glFetch('read', mrApi(p, p.number, env), { env, timeoutMs });
+    const { json } = await glFetch('read', mrApi(p, p.number, env), { env, timeoutMs, mrProject: p });
     const state = CHIP_STATE[json?.state];
     if (!state || typeof json?.title !== 'string') return null;
     return { kind: 'pr', title: json.title, state: state === 'open' && isDraftOf(json) ? 'draft' : state };

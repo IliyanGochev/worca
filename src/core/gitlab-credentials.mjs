@@ -104,6 +104,29 @@ export function readGitlabCredentials(env = process.env) {
   return { mode, read: r || single, write: w || single };
 }
 
+/**
+ * The `worca doctor` line: which of the three token variables are set and which self-managed hosts
+ * WORCA_GITLAB_HOSTS allow-lists. Presence only — a line never carries a token value or fragment, never looks
+ * at the internal WORCA_GITLAB_GIT_TOKEN or at WORCA_GITLAB_API_BASE, and reads `env` at call time. Hosts
+ * are plain names, non-secret by design (they ride every child's env), so listing them is the point.
+ */
+export function gitlabDoctorLine(env = process.env) {
+  const e = env ?? {};
+  const names = ['WORCA_GITLAB_TOKEN', 'WORCA_GITLAB_READ_TOKEN', 'WORCA_GITLAB_WRITE_TOKEN'];
+  const set = names.filter((k) => val(e[k]));
+  const hosts = [...gitlabHosts(e)].sort().join(', ');
+  let tokens;
+  if (!set.length) tokens = 'no token set (set WORCA_GITLAB_TOKEN, or WORCA_GITLAB_READ_TOKEN / WORCA_GITLAB_WRITE_TOKEN)';
+  else tokens = `${set.length === 1 ? 'token' : 'tokens'} set (${set.join(', ')})`;
+  // readGitlabCredentials answers 'split' when either split token is set, so a lone one leaves a role with no
+  // token and every write beginning with a read fails — say which half is missing.
+  if (!val(e.WORCA_GITLAB_TOKEN) && set.length === 1) {
+    const missing = set[0] === 'WORCA_GITLAB_READ_TOKEN' ? 'WORCA_GITLAB_WRITE_TOKEN' : 'WORCA_GITLAB_READ_TOKEN';
+    tokens += `; split mode is incomplete: ${missing} is not set`;
+  }
+  return `GitLab: ${tokens}; self-managed hosts: ${hosts || 'none (gitlab.com only)'}`;
+}
+
 const tokenOf = (c, role) => (role === 'write' ? c.write : c.read);
 
 // git asks this helper for https://<host> only (credential.<url>.helper is matched per host by git's urlmatch;

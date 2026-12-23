@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GITLAB_CREDENTIAL_KEYS, GITLAB_HOSTS_KEY, GITLAB_API_BASE_KEY, gitlabHosts, isGitlabHostAllowed,
-  gitlabApiBase, gitlabWebBase, gitlabWebPrefix, sanitisedGitlabApiBase, readGitlabCredentials, withGitlabToken, gitlabEnv, gitlabAuthHeader,
+  gitlabApiBase, gitlabWebBase, gitlabWebPrefix, sanitisedGitlabApiBase, readGitlabCredentials, gitlabDoctorLine, withGitlabToken, gitlabEnv, gitlabAuthHeader,
   stripGitlabCredentials, stripGitlabApiBase,
 } from '../src/core/gitlab-credentials.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -41,6 +41,42 @@ test('gitlabHosts: comma, semicolon and whitespace separated, lower-cased; empty
     { name: 'splits, trims and lower-cases', run: () => assert.deepEqual(
       [...gitlabHosts({ WORCA_GITLAB_HOSTS: 'GitLab.Example.com, gitlab.corp ; other.example  ' })],
       ['gitlab.example.com', 'gitlab.corp', 'other.example']) },
+  ]);
+});
+
+test('gitlabDoctorLine: token presence and allow-listed hosts, never a token value', async () => {
+  const NO_HOSTS = '; self-managed hosts: none (gitlab.com only)';
+  const NO_TOKEN = 'GitLab: no token set (set WORCA_GITLAB_TOKEN, or WORCA_GITLAB_READ_TOKEN / WORCA_GITLAB_WRITE_TOKEN)';
+  await checkRows([
+    { name: 'nothing set', run: () => assert.equal(gitlabDoctorLine({}), `${NO_TOKEN}${NO_HOSTS}`) },
+    { name: 'one token', run: () => assert.equal(gitlabDoctorLine({ WORCA_GITLAB_TOKEN: 'glpat-secret' }),
+      `GitLab: token set (WORCA_GITLAB_TOKEN)${NO_HOSTS}`) },
+    { name: 'a blank token is not set', run: () => assert.equal(gitlabDoctorLine({ WORCA_GITLAB_TOKEN: '   ' }), `${NO_TOKEN}${NO_HOSTS}`) },
+    { name: 'the split pair', run: () => assert.equal(gitlabDoctorLine({ WORCA_GITLAB_READ_TOKEN: 'r', WORCA_GITLAB_WRITE_TOKEN: 'w' }),
+      `GitLab: tokens set (WORCA_GITLAB_READ_TOKEN, WORCA_GITLAB_WRITE_TOKEN)${NO_HOSTS}`) },
+    { name: 'a read-only split names the missing write token', run: () => assert.equal(gitlabDoctorLine({ WORCA_GITLAB_READ_TOKEN: 'r' }),
+      `GitLab: token set (WORCA_GITLAB_READ_TOKEN); split mode is incomplete: WORCA_GITLAB_WRITE_TOKEN is not set${NO_HOSTS}`) },
+    { name: 'a write-only split names the missing read token', run: () => assert.equal(gitlabDoctorLine({ WORCA_GITLAB_WRITE_TOKEN: 'w' }),
+      `GitLab: token set (WORCA_GITLAB_WRITE_TOKEN); split mode is incomplete: WORCA_GITLAB_READ_TOKEN is not set${NO_HOSTS}`) },
+    { name: 'a complete split alongside the single token carries no hint', run: () => assert.equal(
+      gitlabDoctorLine({ WORCA_GITLAB_TOKEN: 't', WORCA_GITLAB_READ_TOKEN: 'r', WORCA_GITLAB_WRITE_TOKEN: 'w' }),
+      `GitLab: tokens set (WORCA_GITLAB_TOKEN, WORCA_GITLAB_READ_TOKEN, WORCA_GITLAB_WRITE_TOKEN)${NO_HOSTS}`) },
+    { name: 'hosts are split, lower-cased and sorted', run: () => assert.equal(
+      gitlabDoctorLine({ WORCA_GITLAB_READ_TOKEN: 'r', WORCA_GITLAB_WRITE_TOKEN: 'w', WORCA_GITLAB_HOSTS: 'GitLab.Example.com, zulu.example; alpha.example' }),
+      'GitLab: tokens set (WORCA_GITLAB_READ_TOKEN, WORCA_GITLAB_WRITE_TOKEN); self-managed hosts: alpha.example, gitlab.example.com, zulu.example') },
+    { name: 'a blank host list reads as none', run: () => assert.equal(
+      gitlabDoctorLine({ WORCA_GITLAB_HOSTS: '  ' }), `${NO_TOKEN}${NO_HOSTS}`) },
+    { name: 'no line ever carries a token value or fragment', run: () => {
+      for (const env of [{}, { WORCA_GITLAB_TOKEN: 'glpat-secret' },
+        { WORCA_GITLAB_READ_TOKEN: 'glpat-read-secret', WORCA_GITLAB_WRITE_TOKEN: 'glpat-write-secret' }]) {
+        const line = gitlabDoctorLine(env);
+        assert.equal(line.includes('glpat'), false, line);
+        assert.equal(line.includes('secret'), false, line);
+      }
+    } },
+    { name: 'defaults to the process environment', run: () => withEnv({
+      WORCA_GITLAB_TOKEN: 'envt', WORCA_GITLAB_READ_TOKEN: undefined, WORCA_GITLAB_WRITE_TOKEN: undefined, WORCA_GITLAB_HOSTS: undefined,
+    }, () => assert.equal(gitlabDoctorLine(), `GitLab: token set (WORCA_GITLAB_TOKEN)${NO_HOSTS}`)) },
   ]);
 });
 

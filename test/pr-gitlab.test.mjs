@@ -38,6 +38,13 @@ function fakeFetch(routes) {
 const mrJson = (extra = {}) => ({ iid: 12, id: 999, state: 'opened', draft: false, title: 'T', source_branch: 'feat/x', target_branch: 'main',
   author: { username: 'alice' }, detailed_merge_status: 'mergeable', has_conflicts: false, diverged_commits_count: 0, ...extra });
 const COORDS = { host: 'gitlab.com', owner: 'group/sub', repo: 'project' };
+// The project read (the create gate, and the 403 disambiguation probe): the bare project URL, no tail.
+const PROJ_RE = /\/projects\/group%2Fsub%2Fproject$/;
+const PROJECT_WEB = 'https://gitlab.com/group/sub/project';
+const projOk = (extra = {}) => res(200, { id: 5, merge_requests_enabled: true, can_create_merge_request_in: true,
+  web_url: PROJECT_WEB, ...extra });
+const disabledMsg = (webUrl = PROJECT_WEB) => `Merge requests are disabled on this project (${webUrl}): enable them under the project's Merge request settings.`;
+const cannotMsg = (webUrl = PROJECT_WEB) => `This token's user cannot create merge requests in this project (${webUrl}): check the user's role and the project's Merge request settings.`;
 afterEach(() => gl._testing.reset());
 
 test('GitLab PR provider: available and create', async () => {
@@ -52,13 +59,16 @@ test('GitLab PR provider: available and create', async () => {
     } },
     { name: 'create: no open MR → one POST with branches and description; canonical URL; PRIVATE-TOKEN', run: async () => {
       const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: res(200, []) },
         { match: /\/projects\/group%2Fsub%2Fproject\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
       ]);
       gl._testing.setFetch(f);
       const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', body: 'B', baseRepo: REPO, pushRepo: REPO, env: ENV });
       assert.deepEqual(r, { ok: true, url: MR, number: 12, existed: false });
-      const [look, post] = f.calls;
+      const [gate, look, post] = f.calls;
+      assert.equal(gate.url, PROJ, 'the target project is read before any merge-request call');
+      assert.equal(gate.headers['PRIVATE-TOKEN'], 'glpat-test');
       assert.equal(look.headers['PRIVATE-TOKEN'], 'glpat-test');
       assert.equal(post.url, `${PROJ}/merge_requests`);
       assert.deepEqual(post.body, { source_branch: 'feat/x', target_branch: 'main', title: 'T', description: 'B' });
@@ -67,6 +77,7 @@ test('GitLab PR provider: available and create', async () => {
     } },
     { name: 'create: draft prefixes Draft: and sends no draft parameter', run: async () => {
       const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: res(200, []) },
         { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
       ]);
@@ -78,7 +89,7 @@ test('GitLab PR provider: available and create', async () => {
       assert.equal('draft' in post.body, false);
     } },
     { name: 'create: an open MR for the same source AND target is reused; another target or a fork\'s source is not', run: async () => {
-      const f = fakeFetch([{ match: LIST_OPEN, reply: res(200, [
+      const f = fakeFetch([{ match: PROJ_RE, reply: projOk() }, { match: LIST_OPEN, reply: res(200, [
         { iid: 99, source_branch: 'feat/x', target_branch: 'dev', source_project_id: 5, target_project_id: 5 },
         { iid: 98, source_branch: 'feat/x', target_branch: 'main', source_project_id: 7, target_project_id: 5 },
         { iid: 12, source_branch: 'feat/x', target_branch: 'main', source_project_id: 5, target_project_id: 5 },
@@ -86,9 +97,10 @@ test('GitLab PR provider: available and create', async () => {
       gl._testing.setFetch(f);
       const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
       assert.deepEqual(r, { ok: true, url: MR, number: 12, existed: true });
-      assert.equal(f.calls.length, 1, 'no POST');
+      assert.equal(f.calls.length, 2, 'the project gate read and the listing, no POST');
       // same source but a different target: not ours to reuse → creates
       const g = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: res(200, [{ iid: 99, source_branch: 'feat/x', target_branch: 'dev', source_project_id: 5, target_project_id: 5 }]) },
         { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 13 }) },
       ]);
@@ -112,7 +124,7 @@ test('GitLab PR provider: available and create', async () => {
       assert.equal(post.url, `${API}/projects/100/merge_requests`);
       assert.deepEqual(post.body, { source_branch: 'feat/x', target_branch: 'main', title: 'T', description: 'B',
         source_project_id: 200, target_project_id: 100 });
-      assert.equal(f.calls.filter((c) => c.method === 'GET' && /\/projects\/[^/]+$/.test(c.url)).length, 2);
+      assert.equal(f.calls.filter((c) => c.method === 'GET' && /\/projects\/[^/]+$/.test(c.url)).length, 2, 'the target and the source project, one read each');
       // reuse: only an MR whose source project is ours is reused
       const g = fakeFetch([
         { match: /\/projects\/group%2Fsub%2Fproject$/, reply: res(200, { id: 100 }) },
@@ -149,20 +161,21 @@ test('GitLab PR provider: available and create', async () => {
       assert.equal(f.calls.length, 0);
     } },
     { name: 'create: 500 → failed with the GitLab message; non-integer iid → failed; 401 → auth', run: async () => {
-      gl._testing.setFetch(fakeFetch([{ match: LIST_OPEN, reply: res(200, []) }, { match: /./, reply: res(500, { message: 'boom' }) }]));
+      gl._testing.setFetch(fakeFetch([{ match: PROJ_RE, reply: projOk() }, { match: LIST_OPEN, reply: res(200, []) }, { match: /./, reply: res(500, { message: 'boom' }) }]));
       const r = await gl.createPr({ base: 'm', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
       assert.deepEqual(r, { ok: false, kind: 'failed', error: 'GitLab 500: boom' });
       assert.equal(JSON.stringify(r).includes('glpat-test'), false);
-      gl._testing.setFetch(fakeFetch([{ match: LIST_OPEN, reply: res(200, []) }, { match: /./, method: 'POST', reply: res(201, {}) }]));
+      gl._testing.setFetch(fakeFetch([{ match: PROJ_RE, reply: projOk() }, { match: LIST_OPEN, reply: res(200, []) }, { match: /./, method: 'POST', reply: res(201, {}) }]));
       assert.deepEqual(await gl.createPr({ base: 'm', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV }),
         { ok: false, kind: 'failed', error: 'GitLab answered without a merge request iid' });
-      gl._testing.setFetch(fakeFetch([{ match: LIST_OPEN, reply: res(401, {}) }]));
+      gl._testing.setFetch(fakeFetch([{ match: PROJ_RE, reply: res(401, {}) }]));
       assert.deepEqual(await gl.createPr({ base: 'm', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV }),
         { ok: false, kind: 'auth', error: 'GitLab refused the token (expired, revoked, or missing a scope)' });
     } },
     { name: 'create: a 400 after a racing create retries once as the reuse lookup', run: async () => {
       let lists = 0;
       const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: () => res(200, lists++ ? [{ iid: 9, source_branch: 'feat/x', target_branch: 'main', source_project_id: 5, target_project_id: 5 }] : []) },
         { match: /\/merge_requests$/, method: 'POST', reply: res(400, { message: 'There is already an open merge request' }) },
       ]);
@@ -174,6 +187,7 @@ test('GitLab PR provider: available and create', async () => {
     { name: 'create: a 409 after a racing create retries once as the reuse lookup', run: async () => {
       let lists = 0;
       const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: () => res(200, lists++ ? [{ iid: 9, source_branch: 'feat/x', target_branch: 'main', source_project_id: 5, target_project_id: 5 }] : []) },
         { match: /\/merge_requests$/, method: 'POST', reply: res(409, { message: 'Another open merge request already exists' }) },
       ]);
@@ -185,13 +199,14 @@ test('GitLab PR provider: available and create', async () => {
     { name: 'create: only WORCA_GITLAB_WRITE_TOKEN set — the reads inside the create use the write token too', run: async () => {
       const W = { WORCA_GITLAB_WRITE_TOKEN: 'glpat-write-tok' };
       const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: res(200, []) },
         { match: /\/projects\/group%2Fsub%2Fproject\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
       ]);
       gl._testing.setFetch(f);
       assert.deepEqual(await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', body: 'B', baseRepo: REPO, env: W }),
         { ok: true, url: MR, number: 12, existed: false });
-      assert.deepEqual(f.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-write-tok', 'glpat-write-tok']);
+      assert.deepEqual(f.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-write-tok', 'glpat-write-tok', 'glpat-write-tok']);
       // A fork resolves both project ids and posts with the write token.
       const fork = { name: 'fork', host: 'gitlab.com', owner: 'me', repo: 'project', forge: 'gitlab' };
       const g = fakeFetch([
@@ -206,16 +221,18 @@ test('GitLab PR provider: available and create', async () => {
       assert.equal(g.calls.every((c) => c.headers['PRIVATE-TOKEN'] === 'glpat-write-tok'), true);
       // Split with both tokens: the reads inside the write keep using the read token.
       const s = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: res(200, []) },
         { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
       ]);
       gl._testing.setFetch(s);
       await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: SPLIT });
-      assert.deepEqual(s.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-read-tok', 'glpat-write-tok']);
+      assert.deepEqual(s.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-read-tok', 'glpat-read-tok', 'glpat-write-tok']);
     } },
     { name: 'create: a 400 from the reuse listing is not retried as a create retry (only the POST retries)', run: async () => {
       let lists = 0;
       const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk() },
         { match: LIST_OPEN, reply: () => { lists++; return res(400, { message: 'bad filter' }); } },
         { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
       ]);
@@ -819,6 +836,204 @@ test('GitLab PR provider: Watch PR snapshot', async () => {
   ]);
 });
 
+test('GitLab PR provider: merge requests disabled on a project', async () => {
+  await checkRows([
+    { name: 'create: merge_requests_enabled false → the disabled message, and no merge-request request at all', run: async () => {
+      const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+        { match: LIST_OPEN, reply: res(200, []) },
+        { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
+      ]);
+      gl._testing.setFetch(f);
+      const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
+      assert.deepEqual(r, { ok: false, kind: 'failed', error: disabledMsg() });
+      assert.deepEqual(f.calls.map((c) => c.url), [PROJ], 'only the project gate read');
+      assert.equal(JSON.stringify(r).includes('glpat-test'), false);
+    } },
+    { name: 'create: no web_url → the message falls back to the derived project URL', run: async () => {
+      // A blank web_url is the same fallback; a wrong-typed one is ignored rather than stringified.
+      for (const web of [undefined, '', '   ', 42]) {
+        gl._testing.setFetch(fakeFetch([{ match: PROJ_RE, reply: projOk({ merge_requests_enabled: false, web_url: web }) }]));
+        const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
+        assert.deepEqual(r, { ok: false, kind: 'failed', error: disabledMsg(PROJECT_WEB) });
+      }
+      // The fallback is DERIVED, not a constant: a sub-path install keeps its prefix when the answer carries none.
+      const ENV_SUB = { WORCA_GITLAB_TOKEN: 'glpat-test', WORCA_GITLAB_HOSTS: 'gitlab.iliyans.net', WORCA_GITLAB_API_BASE: 'https://gitlab.iliyans.net/gitlab/api/v4' };
+      gl._testing.setFetch(fakeFetch([{ match: /\/projects\/group%2Fsub%2Fproject$/, reply: projOk({ merge_requests_enabled: false, web_url: '' }) }]));
+      const sub = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T',
+        baseRepo: { name: 'origin', host: 'gitlab.iliyans.net', owner: 'group/sub', repo: 'project' }, env: ENV_SUB });
+      assert.deepEqual(sub, { ok: false, kind: 'failed',
+        error: disabledMsg('https://gitlab.iliyans.net/gitlab/group/sub/project') });
+    } },
+    { name: 'create: a sub-path install → the message uses the project web_url the instance answered with', run: async () => {
+      const ENV_SUB = { WORCA_GITLAB_TOKEN: 'glpat-test', WORCA_GITLAB_HOSTS: 'gitlab.iliyans.net', WORCA_GITLAB_API_BASE: 'https://gitlab.iliyans.net/gitlab/api/v4' };
+      const rx = (s) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+      const f = fakeFetch([{ match: rx(`https://gitlab.iliyans.net/gitlab/api/v4/projects/${PATH}`),
+        reply: projOk({ merge_requests_enabled: false, web_url: 'https://gitlab.iliyans.net/gitlab/group/sub/project' }) }]);
+      gl._testing.setFetch(f);
+      const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T',
+        baseRepo: { name: 'origin', host: 'gitlab.iliyans.net', owner: 'group/sub', repo: 'project' }, env: ENV_SUB });
+      assert.deepEqual(r, { ok: false, kind: 'failed',
+        error: disabledMsg('https://gitlab.iliyans.net/gitlab/group/sub/project') });
+    } },
+    { name: 'create: a fork whose target project has merge requests disabled → the disabled message, the source project never read', run: async () => {
+      const fork = { name: 'fork', host: 'gitlab.com', owner: 'me', repo: 'project', forge: 'gitlab' };
+      const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+        { match: /\/projects\/me%2Fproject$/, reply: res(200, { id: 200 }) },
+        { match: LIST_OPEN, reply: res(200, []) },
+      ]);
+      gl._testing.setFetch(f);
+      const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, pushRepo: fork, env: ENV });
+      assert.deepEqual(r, { ok: false, kind: 'failed', error: disabledMsg() });
+      assert.deepEqual(f.calls.map((c) => c.url), [PROJ]);
+    } },
+    { name: 'create: can_create_merge_request_in false and no open MR → the cannot-create message, no POST', run: async () => {
+      const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ can_create_merge_request_in: false }) },
+        { match: LIST_OPEN, reply: res(200, []) },
+        { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
+      ]);
+      gl._testing.setFetch(f);
+      const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
+      assert.deepEqual(r, { ok: false, kind: 'failed', error: cannotMsg() });
+      assert.deepEqual(f.calls.map((c) => c.url), [PROJ, `${PROJ}/merge_requests?state=opened&source_branch=feat%2Fx&per_page=100`]);
+    } },
+    { name: 'create: can_create_merge_request_in false but an open MR exists → the MR is still reused, no POST', run: async () => {
+      const f = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ can_create_merge_request_in: false }) },
+        { match: LIST_OPEN, reply: res(200, [{ iid: 12, source_branch: 'feat/x', target_branch: 'main',
+          source_project_id: 5, target_project_id: 5 }]) },
+        { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 13 }) },
+      ]);
+      gl._testing.setFetch(f);
+      const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
+      assert.deepEqual(r, { ok: true, url: MR, number: 12, existed: true });
+      assert.equal(f.calls.some((c) => c.method === 'POST'), false);
+    } },
+    { name: 'create: both flags false → the disabled message wins', run: async () => {
+      gl._testing.setFetch(fakeFetch([{ match: PROJ_RE, reply: projOk({ merge_requests_enabled: false, can_create_merge_request_in: false }) }]));
+      const r = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
+      assert.deepEqual(r, { ok: false, kind: 'failed', error: disabledMsg() });
+    } },
+    { name: 'create: a project answer without the flags proceeds (an older GitLab or a minimal fixture)', run: async () => {
+      const f = fakeFetch([
+        { match: PROJ_RE, reply: res(200, { id: 5 }) },
+        { match: LIST_OPEN, reply: res(200, []) },
+        { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
+      ]);
+      gl._testing.setFetch(f);
+      assert.deepEqual(await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV }),
+        { ok: true, url: MR, number: 12, existed: false });
+      assert.equal(f.calls.length, 3);
+    } },
+    { name: 'read: viewPr strict 403 on a project with merge requests disabled → failed, not auth; non-strict is null', run: async () => {
+      const f = fakeFetch([
+        { match: MR_RE, reply: res(403, { message: '403 Forbidden' }) },
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+      ]);
+      gl._testing.setFetch(f);
+      await assert.rejects(gl.viewPr({ prUrl: MR, env: ENV, strict: true }),
+        (e) => e.kind === 'failed' && e.status === 403 && e.message === disabledMsg());
+      assert.equal(await gl.viewPr({ prUrl: MR, env: ENV }), null);
+      assert.equal(f.calls.filter((c) => PROJ_RE.test(c.url)).length, 2, 'one project read per lookup');
+      assert.equal(f.calls.every((c) => c.headers['PRIVATE-TOKEN'] === 'glpat-test'), true);
+    } },
+    { name: 'read: findPrForBranch strict 403 on a disabled project → failed; non-strict is null', run: async () => {
+      const f = fakeFetch([
+        { match: LIST_FIND, reply: res(403, { message: '403 Forbidden' }) },
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+      ]);
+      gl._testing.setFetch(f);
+      await assert.rejects(gl.findPrForBranch({ head: 'feat/x', baseRepo: REPO, env: ENV, strict: true }),
+        (e) => e.kind === 'failed' && e.message === disabledMsg());
+      assert.equal(await gl.findPrForBranch({ head: 'feat/x', baseRepo: REPO, env: ENV }), null);
+    } },
+    { name: 'read: prWatchSnapshot 403 on a disabled project → class failed with the honest message', run: async () => {
+      gl._testing.setFetch(fakeFetch([
+        { match: MR_WATCH, reply: res(403, { message: '403 Forbidden' }) },
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+      ]));
+      assert.deepEqual(await gl.prWatchSnapshot({ prUrl: MR, env: ENV }), { ok: false, class: 'failed', error: disabledMsg() });
+    } },
+    { name: 'read: 403 on a project whose merge requests are enabled stays the token-refused auth error', run: async () => {
+      gl._testing.setFetch(fakeFetch([
+        { match: MR_WATCH, reply: res(403, { message: '403 Forbidden' }) },
+        { match: PROJ_RE, reply: projOk() },
+      ]));
+      assert.deepEqual(await gl.prWatchSnapshot({ prUrl: MR, env: ENV }),
+        { ok: false, class: 'auth', error: 'GitLab refused the token (expired, revoked, or missing a scope)' });
+    } },
+    { name: 'read: 403 rate-limit text is still rate-limited — the project is never read', run: async () => {
+      const f = fakeFetch([
+        { match: MR_RE, reply: res(403, { message: 'Rate limit exceeded' }) },
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+      ]);
+      gl._testing.setFetch(f);
+      await assert.rejects(gl.viewPr({ prUrl: MR, env: ENV, strict: true }),
+        (e) => e.kind === 'rate-limited' && Number.isFinite(e.retryAt));
+      assert.deepEqual(f.calls.map((c) => c.url), [`${PROJ}/merge_requests/12`]);
+    } },
+    { name: 'read: a 403 whose project read fails keeps the token-refused auth error, one extra attempt only', run: async () => {
+      for (const probe of [res(403, { message: '403 Forbidden' }), res(404, { message: '404 Not found' }),
+        res(429, {}, { retryAfter: '30' }), () => { throw new TypeError('fetch failed'); }, () => { throw new Error('unrouted'); }]) {
+        const f = fakeFetch([
+          { match: MR_RE, reply: res(403, { message: '403 Forbidden' }) },
+          { match: PROJ_RE, reply: probe },
+        ]);
+        gl._testing.setFetch(f);
+        await assert.rejects(gl.viewPr({ prUrl: MR, env: ENV, strict: true }),
+          (e) => e.kind === 'auth' && e.status === 403 && e.message === 'GitLab refused the token (expired, revoked, or missing a scope)');
+        assert.equal(f.calls.length, 2, 'the disambiguation read is attempted once and never recurses');
+      }
+    } },
+    { name: 'list: listPullRequestsForBranches 403 on a disabled project throws the honest message', run: async () => {
+      gl._testing.setFetch(fakeFetch([
+        { match: /\/merge_requests\?state=all&per_page=100&page=1$/, reply: res(403, { message: '403 Forbidden' }) },
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+      ]));
+      await assert.rejects(gl.listPullRequestsForBranches(COORDS, ['feat/x'], { env: ENV }),
+        (e) => e.kind === 'failed' && e.message === disabledMsg());
+    } },
+    { name: 'write: prComment, replyToThread, markReady and closePr 403 on a disabled project report it honestly', run: async () => {
+      const disabled = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+        { match: /./, reply: res(403, { message: '403 Forbidden' }) },
+      ]);
+      gl._testing.setFetch(disabled);
+      assert.deepEqual(await gl.prComment({ prUrl: MR, body: 'x', env: ENV }), { ok: false, class: 'failed', error: disabledMsg() });
+      assert.deepEqual(await gl.replyToThread({ prUrl: MR, threadId: 'd1', body: 'x', env: ENV }), { ok: false, class: 'failed', error: disabledMsg() });
+      assert.deepEqual(await gl.markReady({ prUrl: MR, env: ENV }), { ok: false, error: disabledMsg() });
+      assert.deepEqual(await gl.closePr({ prUrl: MR, env: ENV }), { ok: false, error: disabledMsg() });
+      assert.equal(disabled.calls.every((c) => !PROJ_RE.test(c.url) || c.method === 'GET'), true);
+    } },
+    { name: 'split: the create gate and the disambiguation read use the read token when both are set', run: async () => {
+      const g = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+        { match: LIST_OPEN, reply: res(200, []) },
+      ]);
+      gl._testing.setFetch(g);
+      assert.deepEqual(await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: SPLIT }),
+        { ok: false, kind: 'failed', error: disabledMsg() });
+      assert.deepEqual(g.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-read-tok']);
+      // A write-only deployment reads the project with the write token it has.
+      const w = fakeFetch([{ match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) }]);
+      gl._testing.setFetch(w);
+      assert.deepEqual(await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO,
+        env: { WORCA_GITLAB_WRITE_TOKEN: 'glpat-write-tok' } }), { ok: false, kind: 'failed', error: disabledMsg() });
+      assert.deepEqual(w.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-write-tok']);
+      // A disambiguation read inside a write keeps the write context (markReady's title read).
+      const m = fakeFetch([
+        { match: PROJ_RE, reply: projOk({ merge_requests_enabled: false }) },
+        { match: MR_RE, method: 'GET', reply: res(403, { message: '403 Forbidden' }) },
+      ]);
+      gl._testing.setFetch(m);
+      assert.deepEqual(await gl.markReady({ prUrl: MR, env: SPLIT }), { ok: false, error: disabledMsg() });
+      assert.deepEqual(m.calls.map((c) => c.headers['PRIVATE-TOKEN']), ['glpat-read-tok', 'glpat-read-tok']);
+    } },
+  ]);
+});
+
 test('the token stays on its GitLab host and out of failure messages', async () => {
   const evil = 'https://evil.example.com/group/sub/project/-/merge_requests/1';
   const f = fakeFetch([]);
@@ -852,7 +1067,7 @@ test('the token stays on its GitLab host and out of failure messages', async () 
   assert.equal((await gl.viewPr({ prUrl: MR, env: { WORCA_GITLAB_TOKEN: 'oauth-tok' } })).state, 'OPEN');
   assert.equal(oauth.calls[0].headers.authorization, 'Bearer oauth-tok');
   assert.equal('PRIVATE-TOKEN' in oauth.calls[0].headers, false);
-  const f500 = fakeFetch([{ match: /./, reply: res(500, { message: 'server error' }) }]);
+  const f500 = fakeFetch([{ match: PROJ_RE, reply: projOk() }, { match: /./, reply: res(500, { message: 'server error' }) }]);
   gl._testing.setFetch(f500);
   const out = await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV });
   assert.deepEqual(out, { ok: false, kind: 'failed', error: 'GitLab 500: server error' });
@@ -910,6 +1125,7 @@ test('a sub-path GitLab install reads the namespace with its install prefix and 
   assert.equal(f.calls[0].url.includes('gitlab%2Fgroup'), false);
   assert.equal(f.calls[0].headers['PRIVATE-TOKEN'], 'glpat-test');
   const c = fakeFetch([
+    { match: rx(`https://gitlab.iliyans.net/gitlab/api/v4/projects/${PATH}`), reply: projOk() },
     { match: rx(`https://gitlab.iliyans.net/gitlab/api/v4/projects/${PATH}/merge_requests?state=opened&source_branch=feat%2Fx&per_page=100`), reply: res(200, []) },
     { match: rx(`https://gitlab.iliyans.net/gitlab/api/v4/projects/${PATH}/merge_requests`), method: 'POST', reply: res(201, { iid: 7 }) },
   ]);
@@ -937,13 +1153,14 @@ test('the limit window holds a GET, and a read inside a create is not held', asy
     await assert.rejects(gl.viewPr({ prUrl: MR, env: ENV, strict: true }), (e) => e.kind === 'rate-limited' && Number.isFinite(e.retryAt));
     assert.equal(f.calls.length, 1, 'a GET makes no request while the window is open');
     const c = fakeFetch([
+      { match: PROJ_RE, reply: projOk() },
       { match: LIST_OPEN, reply: res(200, []) },
       { match: /\/merge_requests$/, method: 'POST', reply: res(201, { iid: 12 }) },
     ]);
     gl._testing.setFetch(c);
     assert.deepEqual(await gl.createPr({ base: 'main', head: 'feat/x', title: 'T', baseRepo: REPO, env: ENV }),
       { ok: true, url: MR, number: 12, existed: false });
-    assert.equal(c.calls.length, 2, 'the reuse read inside the create is not held');
+    assert.equal(c.calls.length, 3, 'the project gate read and the reuse read inside the create are not held');
   } finally {
     limits.reset();
     rmSync(dir, { recursive: true, force: true });
