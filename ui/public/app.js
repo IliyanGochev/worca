@@ -132,8 +132,6 @@ import { buildRunsModel, countNeedsYou, isRowSelected, isMemberOpen, renderRunsL
 import { paintStateLine, stateLineParts, stageBarOf, syncActions, pauseResumeOwn } from './run-status-card.mjs';
 import { paintProgressBar } from './run-progress-bar.mjs';
 import { paintRunLine, lineCache } from './run-line.mjs';
-import { runScreenNarrow } from './run-width.mjs';
-import { workflowCard, workflowOpenStored, setWorkflowOpen } from './run-workflow-card.mjs';
 import { paintRovHeadline, paintRovNums, progressNums, setNumeral, paintRovNeed, nowModel, paintRovNow, stepRunMs, resultModel, paintRovResult } from './run-overview.mjs';
 import { runNeed } from './run-needs.mjs';
 import { renderAskChanges } from './chat/ask-changes.mjs';
@@ -308,7 +306,6 @@ import { portsFnFor } from '../../src/shared/graph/ports.mjs';
 import { indexByKey } from '../../src/shared/graph/agent-meta.mjs';
 import { coerceAgentIcon, coerceDraftIcon } from '../../src/shared/graph/agent-icon.mjs';
 import { createAgentIconPicker } from './agent-icon-picker.mjs';
-import { stepOrder } from '../../src/shared/graph/steps.mjs';
 import { SESSION_DEFAULT_LABEL, sessionStartNotices } from '../../src/shared/graph/sessions.mjs';
 import { isBrowsableKind } from '../../src/shared/artifact-kinds.mjs';
 // artifact-view-media.mjs re-exports artifact-view.mjs's whole surface and widens
@@ -26912,19 +26909,18 @@ async function loadHistDetailScreen(screen, record, parsed, ship = null) {
   screen.querySelector('.hd-title').textContent = data.state.title || rec.title || parsed.id;
   paintHistStatusIcon(screen.querySelector('.hd-sic'), { ...rec, status: data.state.status });
 
-  // The Workflow tab's graph (I9). Scoped: the parked glance, and with it the Live workflow card's host, comes first here.
+  // The Workflow tab's graph (I9).
   const flow = screen.querySelector('.hd-graph .run-flow');
   const st = data.state;
   // v2: the frozen state renders through the same reducer as the live one (History
   // carries `record` in the bag for the keyed artifact route); v1: the untouched
-  // column painter, as a thunk. Run page restyle 12 (C12): the bag without its mode is built once and kept on the screen,
-  // and each host takes its own copy: the tab's `monitor` here, the Live workflow card's per view (paintHdGlance).
-  screen._hdDecor = isGraphManifest(st.stepper) ? Object.assign(
+  // column painter, as a thunk.
+  const decor = isGraphManifest(st.stepper) ? Object.assign(
     decorFromState(st, { live: false, now: 0, subsOf: (id) => subAgentsForNode(st, id), modelLabel: graphModelLabel }),
     // `logs`: the run saved a log (HD_TABS' Logs tab shows), so a tray header has a log to open; its cards link the same way.
-    { run: st, runId: parsed.id, record: rec, logs: Array.isArray(data.artifacts) && data.artifacts.some((a) => a && a.kind === 'live-log') })
+    { run: st, runId: parsed.id, record: rec, logs: Array.isArray(data.artifacts) && data.artifacts.some((a) => a && a.kind === 'live-log'), mode: 'monitor' })
     : null;
-  paintGraphFor(flow, st.stepper, screen._hdDecor ? { ...screen._hdDecor, mode: 'monitor' } : null, st.steps);
+  paintGraphFor(flow, st.stepper, decor, st.steps);
 
   paintHdHeaderMeta(screen, rec, data);
   setupHdActions(screen, rec, data);
@@ -28436,11 +28432,6 @@ function paintHdGlance(screen, record, data) {
   paintFolderBars(screen, { pipelineId: record.id, status: st.status, changes: record.target === 'workspace' || st.target === 'workspace' ? null : changes });
   paintMemberBars(screen, { pipelineId: record.id, status: st.status, members: hdFm });
   paintHdActions(screen, record, data);
-  // Run page restyle 12 (C12): the Live workflow card, from the line the head just painted and the saved graph. The status
-  // (read only without a line) is the one the page shows (paintHdCards).
-  const base = screen._hdDecor || null;
-  paintWorkflowCard(screen, { run: st, stepper: st.stepper, steps: st.steps, decorFor: base ? (mode) => ({ ...base, mode }) : null,
-    status: String(hdShownStatus(hdPipelineRun(record), String((record && record.status) || st.status || '').toLowerCase()).status || '').toLowerCase() });
 }
 
 // Detail-header PR control from the record's tri-state (undefined = enrichment
@@ -32170,9 +32161,8 @@ function hdChecks(r) {
 // One level (no separate glance): the run card is the Overview tab's body. Moves the screen's card (.rd-glance) into
 // `sec`, puts the Overview's own blocks (`side`: the blocks the canvas does not draw, each in the card shell, run page
 // restyle run 08, D22) at the end of the card's nav, and `below` right under the sheet, full width (empty since its Memory
-// changes became the Memory tab, run page restyle 11; run-card.css hides it then), so the Live workflow card (.rwf, run
-// page restyle 12) stays the card's last. A screen without the card gets both alone. A rebuild swaps only the Overview's
-// own parts:
+// changes became the Memory tab, run page restyle 11; run-card.css hides it then). A screen without the card gets both
+// alone. A rebuild swaps only the Overview's own parts:
 // the card stays attached, so a field being edited in it (Edit cost tags) keeps its focus.
 function adoptRunCard(sec, side, below) {
   const glance = sec.closest('.rd, .hd')?.querySelector('.rd-glance') || null;
@@ -32370,109 +32360,7 @@ function runTaskCard(prompt, chips, { plan = false } = {}) {
   card.appendChild(body);
   return card;
 }
-/** Run page restyle 12 (C10-C12): the Live workflow card, the Overview's last card on both run screens at every
- *  width. `screen` is the run screen (.rd or .hd); `args` this paint's run: `stepper`, `steps`,
- *  `decorFor(mode)` (the graph's bag for one host mode; null without one) and `status` (read only without a line). The
- *  words come from the line paintRunHead kept on the screen (`_runLine`, S3) and the switch's one stored choice (D15).
- *  One host: the whole graph (`static`) or, on a narrow screen while the run goes, the running step (`focus`). A host's
- *  mode is fixed at mount, so a view change remounts it (D16). Every paint calls paintGraphFor: a tab rebuild destroys
- *  the mount behind the painter's back. The well's `data-placed` marks a paint over the mount already there, so the
- *  first fit after a mount jumps and only later camera moves glide (run-chrome.css). */
-function paintWorkflowCard(screen, args) {
-  const card = screen && screen.querySelector('.rwf');
-  if (!card || !args) return;
-  card._rwfArgs = args;                                     // the switch and the width observer repaint from these
-  const saved = screen.classList.contains('hd');
-  if (!card._rwfBound) bindWorkflowCard(screen, card, saved);
-  const { stepper, steps, decorFor, status } = args;
-  const graph = isGraphManifest(stepper) && typeof decorFor === 'function';
-  const narrow = runScreenNarrow(screen);
-  card._rwfNarrow = narrow;
-  const input = { graph, status, line: screen._runLine || null, narrow, stored: workflowOpenStored(localStorage) };
-  const mode = workflowCard(input).view === 'step' ? 'focus' : 'static';
-  const decor = graph ? decorFor(mode) : null;
-  // The steps the line counts (agents and scripts, stepOrder): the decor also rates the End card and the helper cards.
-  const ids = graph ? stepOrder(stepper).map((x) => x.id) : [];
-  const rated = (decor && decor.status) || {};
-  const m = workflowCard({ ...input, count: ids.length,
-    ran: ids.filter((id) => rated[id] !== 'pending' && rated[id] !== 'skipped').length,
-    running: ids.filter((id) => rated[id] === 'active').length });
-
-  const text = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
-  card.hidden = !m.show;
-  if (card.dataset.view !== m.view) card.dataset.view = m.view;
-  const openWord = m.open ? '1' : '0';
-  if (card.dataset.open !== openWord) card.dataset.open = openWord;
-  text(card.querySelector('.rwf-head .rov-title'), m.title);
-  const statusEl = card.querySelector('.rwf-status');
-  text(statusEl, m.statusText);
-  statusEl.hidden = !m.statusText;
-  text(card.querySelector('.rwf-caption'), m.caption);
-  // The Workflow tab's address on this screen.
-  const hash = saved ? (histDetailState ? hdScreenHash('details', 'workflow') : '') : (runDetailState && runDetailState.runId ? rdScreenHash('details', 'workflow') : '');
-  for (const a of card.querySelectorAll('.rwf-link-head, .rwf-link')) if (a.getAttribute('href') !== `#${hash}`) a.setAttribute('href', `#${hash}`);
-  card.querySelector('.rwf-link-head').hidden = !(m.open && m.view === 'whole');   // one link per view (spec I10)
-  card.querySelector('.rwf-foot').hidden = m.view !== 'step';
-  const toggle = card.querySelector('input.rwf-toggle');
-  if (toggle.checked !== m.open) toggle.checked = m.open;
-  if (toggle.getAttribute('aria-label') !== m.switchLabel) toggle.setAttribute('aria-label', m.switchLabel);
-  const well = card.querySelector('.rwf-well');
-  const label = ['Workflow graph.', m.statusText].filter(Boolean).join(' ');
-  if (well.getAttribute('aria-label') !== label) well.setAttribute('aria-label', label);
-
-  const on = m.show && m.open;
-  card.querySelector('.rwf-body').hidden = !on;
-  if (!on) {
-    destroyGraphMounts(card);
-    well.removeAttribute('data-placed');
-  } else {
-    const want = `gv-wrap-${mode}`;
-    if ([...well.classList].some((c) => c.startsWith('gv-wrap-') && c !== want)) destroyGraphMounts(card);
-    const host = well.querySelector('.run-flow');
-    const placed = well.classList.contains(want) && GRAPH_MOUNTS.has(host);
-    paintGraphFor(host, stepper, decor, steps);
-    well.toggleAttribute('data-placed', placed);
-  }
-  watchWorkflowWidth(screen, card);
-}
-/** The card's switch (the product's, C10) and its two links, bound once per card. The switch stores the one choice for
- *  every run (D15) and repaints this card only: no animation, no timer. A plain click on a link opens the Workflow tab in
- *  place (rdGoDetails / hdGoDetails: the panel keeps its own address); a modified one opens natively. */
-function bindWorkflowCard(screen, card, saved) {
-  card._rwfBound = true;
-  const sw = makeSwitch(document, { label: '', inputClass: 'rwf-toggle' });
-  card.querySelector('.rwf-acts').append(sw.row);
-  sw.input.addEventListener('change', () => {
-    setWorkflowOpen(sw.input.checked, localStorage);
-    paintWorkflowCard(screen, card._rwfArgs);
-  });
-  for (const a of card.querySelectorAll('.rwf-link-head, .rwf-link')) {
-    a.append(icon(document, 'chevron', 14));
-    a.addEventListener('click', (e) => {
-      if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      if (saved) hdGoDetails('workflow'); else rdGoDetails('workflow');
-    });
-  }
-}
-/** One ResizeObserver per card on the run screen: the view follows the screen's width across 760px (C13). It releases
- *  itself once the screen is gone; a hidden screen (width 0) changes nothing; destroyGraphMounts releases it with the
- *  screen or a tab rebuild, and the next paint makes a fresh one. */
-function watchWorkflowWidth(screen, card) {
-  if (card._rwfRo || typeof window.ResizeObserver !== 'function') return;
-  const ro = new window.ResizeObserver(() => {
-    if (!screen.isConnected) {
-      ro.disconnect();
-      if (card._rwfRo === ro) card._rwfRo = null;
-      return;
-    }
-    if (!(screen.getBoundingClientRect().width > 0)) return;
-    if (runScreenNarrow(screen) !== card._rwfNarrow) paintWorkflowCard(screen, card._rwfArgs);
-  });
-  ro.observe(screen);
-  card._rwfRo = ro;
-}
-if (typeof window !== 'undefined') window.__np = Object.assign(window.__np || {}, { paintWorkflowCard, runMemoryOf });
+if (typeof window !== 'undefined') window.__np = Object.assign(window.__np || {}, { runMemoryOf });
 
 /** The run's setup as it started (GET /api/pipelines/:id/setup), once per run per page load: it never changes. */
 const runSetupCache = new Map();   // pipelineId → Promise<setup | null>
@@ -35693,11 +35581,6 @@ function destroyGraphMounts(root) {
     if (slot) { slot.m.destroy(); GRAPH_MOUNTS.delete(host); }
   }
   for (const host of root.querySelectorAll('.run-flow.auto-deciding-host')) dropAutoPlaceholder(host);
-  // The Live workflow cards' width observers (watchWorkflowWidth). `root` itself is never in the list, so the card's own
-  // destroyGraphMounts(card) keeps its observer.
-  for (const card of root.querySelectorAll('.rwf')) {
-    if (card._rwfRo) { card._rwfRo.disconnect(); card._rwfRo = null; }
-  }
 }
 
 /** The ONE writer of a run's log filter from outside its own bar (footer rows;
@@ -39173,8 +39056,6 @@ function paintRdGlance(screen, r) {
   paintMemberBars(screen, { pipelineId: live.pipelineId, status: live.status, members: rdFm });
   if ((folder || rdFm.length) && terminal) rdPaintTabBadges(screen, rdCtx(live));   // the saved counts land after the tabs were built (P5: a mixed run's Folder members too)
 
-  // Run page restyle 12 (C12): the Live workflow card, from the glance run (S15: an ended run's saved facts).
-  paintWorkflowCard(screen, { run: r, stepper: r.stepper, steps: r.steps, decorFor: (mode) => runDecorFor(r, mode), status: r.status });
   paintRdResult(screen, r);
 }
 
@@ -39730,8 +39611,6 @@ function paintRunHead(screen, f, h) {
   const home = screen.querySelector('.rd-sheet-head');
   // `screen` is the saved page's glance: the header is the run screen's.
   const root = screen.closest('.rd, .hd');
-  // Run page restyle 12 (C12): the Live workflow card reads this paint's line from the run screen, beside _headKept.
-  if (root) root._runLine = runLineNow;
   const line = root?.querySelector('.run-state-line');
   // C18: beside the line the state line names the step where it named the stage (the bubble's, '' with none).
   paintStateLine(line, m, { stageBar: stageBarOf(m), rest: true, facts: f.lineFacts,
